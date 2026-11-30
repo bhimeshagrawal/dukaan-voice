@@ -10,6 +10,7 @@ let liveAvailable = false;
 let mode = "sample";
 let draft = null;
 let entries = [];
+let balances = [];
 let phase = "loading";
 let recorder;
 let recordingTimer;
@@ -36,6 +37,13 @@ const phaseMessages = {
 
 function money(paise) {
   return currency.format(paise / 100);
+}
+
+// Positive = customer owes the shop, negative = customer paid in advance, zero = settled.
+function balanceText(paise) {
+  if (paise > 0) return `${money(paise)} due`;
+  if (paise < 0) return `${money(-paise)} advance`;
+  return "Paid up";
 }
 
 function speak(text, english) {
@@ -106,6 +114,18 @@ function render() {
     }
     return item;
   }));
+  $("balances-wrap").hidden = balances.length === 0;
+  $("balances").replaceChildren(...balances.map((customer) => {
+    const row = document.createElement("li");
+    const name = document.createElement("strong");
+    name.textContent = customer.customer;
+    const amount = document.createElement("strong");
+    amount.className = "balance-amount";
+    amount.dataset.state = customer.paise > 0 ? "due" : customer.paise < 0 ? "advance" : "settled";
+    amount.textContent = balanceText(customer.paise);
+    row.append(name, amount);
+    return row;
+  }));
   $("empty").hidden = entries.length > 0;
   $("entries").hidden = entries.length === 0;
   $("entries").replaceChildren(...entries.map((entry) => {
@@ -115,7 +135,7 @@ function render() {
     name.textContent = entry.customer;
     const description = document.createElement("small");
     const kind = entry.kind === "credit" ? "Credit sale" : "Payment received";
-    description.textContent = `${kind} · ${time.format(new Date(entry.created_at))}`;
+    description.textContent = `${kind} · ${time.format(new Date(entry.created_at))} · Balance: ${balanceText(entry.balance)}`;
     const amount = document.createElement("strong");
     amount.className = "entry-amount";
     amount.textContent = (entry.kind === "credit" ? "+" : "−") + money(entry.paise);
@@ -149,6 +169,7 @@ async function loadLedger() {
   const data = await call("/api/ledger");
   draft = data.draft;
   entries = data.entries;
+  balances = data.balances;
 }
 
 async function submit(payload) {
@@ -160,17 +181,21 @@ async function submit(payload) {
     const data = await call("/api/command", { ...payload, draftId: draft?.id ?? null });
     draft = data.draft;
     entries = data.entries;
+    balances = data.balances;
     const { kind, customer, paise, known } = data.result;
     if (draft) {
       showDraft(data.transcript, true);
     } else if (kind === "saved") {
       const entry = entries[0];
-      show(`Saved · ${entry.customer} · ${money(entry.paise)}`, data.transcript, kind, "एंट्री सेव हो गई।");
+      show(`Saved · ${entry.customer} · ${money(entry.paise)} · ${balanceText(entry.balance)}`, data.transcript, kind,
+        entry.balance === 0 ? `एंट्री सेव हो गई। ${entry.customer} का हिसाब बराबर है।` : "एंट्री सेव हो गई।");
     } else if (kind === "cancelled") {
       show("Pending entry cancelled.", data.transcript, kind, "एंट्री रद्द कर दी।");
     } else if (kind === "balance") {
       if (!known) {
         show(`No confirmed entries for ${customer}.`, data.transcript, kind, `${customer} की कोई पक्की एंट्री नहीं मिली।`);
+      } else if (paise === 0) {
+        show(`${customer} · Paid up, nothing due`, data.transcript, kind, `${customer} का हिसाब बराबर है।`);
       } else {
         const amount = spokenAmount.format(Math.abs(paise) / 100);
         const label = paise < 0 ? "advance" : "outstanding";

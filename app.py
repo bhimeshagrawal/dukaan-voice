@@ -38,16 +38,50 @@ SAMPLES = {
     "no": ("Nahi.", "no", None, None),
     "cancel": ("Cancel.", "cancel", None, None),
 }
-YES = {
-    "haan", "han", "ha", "yes", "confirm", "हाँ", "हां", "हा", "सही है", "sahi hai",
-    "haan ji", "हाँ जी", "हां जी", "yes correct", "haan sahi hai", "han sahi hai", "हाँ सही है", "हां सही है",
-}
-NO = {
-    "nahi", "nahin", "no", "नहीं", "नही", "galat hai", "गलत है", "nahi ji", "नहीं जी",
-    "nahi galat hai", "नहीं गलत है", "नही गलत है",
-}
+def reply_key(text):
+    """Normalize a short spoken reply: drop punctuation in any script, casefold, collapse repeats."""
+    text = unicodedata.normalize("NFKC", text).casefold()
+    text = "".join(" " if unicodedata.category(c).startswith(("P", "S")) else c for c in text)
+    words = []
+    for word in text.split():
+        if not words or words[-1] != word:  # "haan haan" -> "haan"
+            words.append(word)
+    return " ".join(words)
+
+
+# Whisper auto-detects the language, so one spoken "haan" may arrive as हाँ, ہاں, હા or "haan".
+YES = {reply_key(w) for w in (
+    # English and Hinglish
+    "yes", "yeah", "yep", "yup", "ok", "okay", "correct", "right", "confirm", "save", "done", "sure",
+    "yes correct", "haan", "han", "ha", "haa", "haanji", "haan ji", "han ji", "ji", "jee", "ji haan",
+    "sahi", "sahi hai", "haan sahi hai", "han sahi hai", "theek hai", "thik hai", "bilkul", "ho", "hoy",
+    "barabar", "avunu", "sari", "aamaam", "houdu",
+    # Hindi / Marathi (Devanagari)
+    "हाँ", "हां", "हा", "जी", "जी हाँ", "जी हां", "हाँ जी", "हां जी", "सही", "सही है", "हाँ सही है",
+    "हां सही है", "ठीक है", "बिल्कुल", "हो", "होय", "बरोबर",
+    # Urdu script (common Whisper output for spoken Hindi)
+    "ہاں", "ہاں جی", "جی", "جی ہاں", "ٹھیک ہے", "صحیح ہے", "درست", "ہا",
+    # Gujarati, Punjabi, Bengali, Odia
+    "હા", "હાં", "હા જી", "બરાબર", "બરાબર છે", "સાચું", "ઠીક છે",
+    "ਹਾਂ", "ਹਾਂ ਜੀ", "ਜੀ", "ਠੀਕ ਹੈ", "হ্যাঁ", "হাঁ", "ঠিক আছে", "ହଁ",
+    # Tamil, Telugu, Kannada, Malayalam
+    "ஆம்", "ஆமா", "சரி", "అవును", "సరే", "ಹೌದು", "ಸರಿ", "അതെ", "ശരി",
+)}
+NO = {reply_key(w) for w in (
+    "no", "nope", "wrong", "incorrect", "nahi", "nahin", "nai", "na", "naa", "galat", "galat hai",
+    "nahi ji", "nahi galat hai", "nahi hai", "nako",
+    "नहीं", "नही", "ना", "गलत", "गलत है", "नहीं जी", "नहीं गलत है", "नही गलत है", "नाही", "चूक",
+    "نہیں", "نہیں جی", "نا", "غلط", "غلط ہے",
+    "ના", "નહીં", "ખોટું", "ਨਹੀਂ", "ਨਾ", "ਗਲਤ", "না", "ভুল", "ନା",
+    "இல்லை", "కాదు", "లేదు", "ಇಲ್ಲ", "ಅಲ್ಲ", "ഇല്ല", "അല്ല",
+)}
+CANCEL = {reply_key(w) for w in (
+    "cancel", "discard", "delete", "radd", "radd karo", "rehne do", "chhodo", "chhod do", "mat karo",
+    "रद्द", "रद्द करो", "छोड़ो", "छोड़ दो", "रहने दो", "कैंसल",
+    "منسوخ", "کینسل", "چھوڑو", "رہنے دو",
+    "રદ", "રદ કરો", "કેન્સલ", "રહેવા દો", "ਰੱਦ", "ਕੈਂਸਲ", "বাতিল",
+)}
 DEMO_NAMES = {"रमेश": "Ramesh", "रामेश": "Ramesh", "ramesh": "Ramesh", "raamesh": "Ramesh"}
-CANCEL = {"cancel", "radd karo", "रद्द करो", "छोड़ो", "chhodo"}
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
@@ -105,7 +139,7 @@ def normalize_customer(customer):
 
 
 def validate(intent, customer, paise):
-    if intent in {"credit", "payment", "balance", "customer"}:
+    if intent in {"credit", "payment", "balance", "settle", "customer"}:
         if not isinstance(customer, str):
             raise UserError("I missed the customer name. Please say it again.")
         customer = normalize_customer(customer)
@@ -225,10 +259,47 @@ EXPLICIT_RUPEES = re.compile(
 )
 GUJARATI_PAYMENT = re.compile(r"\sને\s+.+\s+(?:દે\s+દીએ|દઈ\s+દીધા|આપી\s+દીધા|આપ્યા)$")
 CUSTOMER_PHRASE = r"(?P<customer>[^\d₹,.!?;:।]+?)"
+# An amount the local parser can read: "500", "₹500", "500rs", "500 rupaye", "paanch sau".
+AMOUNT_PHRASE = (
+    rf"(?P<amount>(?:₹|rs\.?\s*)?\d[\d,]*(?:\.\d{{1,2}})?\s*(?:{RUPEE_WORD}|rs\.?)?"
+    rf"|\S+ (?:sau|hazaar|hazar|सौ|हजार|हज़ार)(?: (?:{RUPEE_WORD}))?)"
+)
+GOODS = r"(?:(?:ka|का) )?(?:(?:saamaan|samaan|saman|सामान|maal|माल|udhaar|udhar|उधार) )?"
+# Verbs from the customer's side. "X le gaya" (took away) is credit; "X de gaya" (paid) is payment.
+TOOK_AWAY = r"(?:le(?: ?ka?r|ke)? (?:gaya|gayi|gaye|gya|gyi|gye)|ले(?: ?कर|के)? (?:गया|गई|गयी|गए|गये))"
+TOOK = r"(?:liya|liye|li|लिया|लिए|लिये|ली)"
+PAID_AWAY = (
+    r"(?:de(?: ?ka?r|ke)? (?:gaya|gayi|gaye|gya|gyi|gye)|दे(?: ?कर|के)? (?:गया|गई|गयी|गए|गये)"
+    r"|de (?:diya|diye|di)|दे (?:दिया|दिए|दिये|दी)"
+    r"|jama (?:kiya|kiye|karaye|kar diye)|जमा (?:किया|किए|किये|कराए|कर दिए)"
+    r"|chuka (?:diya|diye|di)|chukaye|चुका (?:दिया|दिए|दिये|दी)|चुकाए)"
+)
+GAVE = r"(?:diya|diye|di|दिया|दिए|दिये|दी)"
+RECEIVED = r"(?:liya|liye|li|mila|mile|लिया|लिए|लिये|ली|मिला|मिले)"
 DIRECT_COMMANDS = (
     ("credit", re.compile(
         rf"{CUSTOMER_PHRASE} (?:ko|को) (?P<amount>.+?) (?:ka|का) (?:udhaar|udhar|उधार) (?:diya|दिया)",
         re.IGNORECASE,
+    )),
+    # "Ramesh 500 lekar gaya", "Ramesh 500 ka saamaan le gaya"
+    ("credit", re.compile(
+        rf"{CUSTOMER_PHRASE} (?:(?:ne|ने) )?{AMOUNT_PHRASE} {GOODS}{TOOK_AWAY}", re.IGNORECASE,
+    )),
+    # "Ramesh ne 500 ka udhaar liya"
+    ("credit", re.compile(
+        rf"{CUSTOMER_PHRASE} (?:ne|ने) {AMOUNT_PHRASE} {GOODS}{TOOK}", re.IGNORECASE,
+    )),
+    # "Ramesh 500 de gaya", "Ramesh ne 500 jama kiye"
+    ("payment", re.compile(
+        rf"{CUSTOMER_PHRASE} (?:(?:ne|ने) )?{AMOUNT_PHRASE} {PAID_AWAY}", re.IGNORECASE,
+    )),
+    # "Ramesh ne 500 diye"
+    ("payment", re.compile(
+        rf"{CUSTOMER_PHRASE} (?:ne|ने) {AMOUNT_PHRASE} {GAVE}", re.IGNORECASE,
+    )),
+    # "Ramesh se 500 liye" (shopkeeper received money from Ramesh)
+    ("payment", re.compile(
+        rf"{CUSTOMER_PHRASE} (?:se|से) {AMOUNT_PHRASE} {RECEIVED}", re.IGNORECASE,
     )),
     ("payment", re.compile(
         rf"{CUSTOMER_PHRASE} (?:ne|ने) (?P<amount>(?:₹|rs\.?\s+).+?|.+? (?:{RUPEE_WORD})) (?:de |दे )?(?:diye|दिए|दिये)",
@@ -244,12 +315,12 @@ DIRECT_COMMANDS = (
 def amount_only(phrase):
     number = re.fullmatch(
         r"(?:₹|rs\.?\s*)?\s*(\d+(?:\.\d{1,2})?|\d{1,3}(?:,\d{2})*,\d{3}(?:\.\d{1,2})?)"
-        r"\s*(?:rupees?|rupaye|रुपये|रुपए)?", phrase,
+        rf"\s*(?:{RUPEE_WORD}|rs\.?)?", phrase,
     )
     if number:
         return int(Decimal(number[1].replace(",", "")) * 100)
     tokens = phrase.split()
-    if tokens and tokens[-1] in {"rupees", "rupaye", "रुपये", "रुपए"}:
+    if tokens and re.fullmatch(rf"{RUPEE_WORD}|rs\.?", tokens[-1]):
         tokens.pop()
     if len(tokens) == 2 and tokens[1] in AMOUNT_UNITS:
         count = int(tokens[0]) if re.fullmatch(r"\d{1,2}", tokens[0]) else SMALL_NUMBERS.get(tokens[0])
@@ -276,7 +347,7 @@ def interpret(transcript, draft, names=()):
     phrase = " ".join(unicodedata.normalize("NFKC", transcript).split()).strip(" .!?।,")
     local_command = None
     if draft:
-        reply = " ".join(phrase.casefold().replace(",", " ").split())
+        reply = reply_key(phrase)
         for words, intent in ((YES, "yes"), (NO, "no"), (CANCEL, "cancel")):
             if reply in words:
                 return intent, None, None
@@ -303,33 +374,50 @@ def interpret(transcript, draft, names=()):
                 break
             return validate(intent, customer, paise)
     instructions = (
-        "Extract a kirana credit ledger command in Hindi, Hinglish, Gujarati or English, including Devanagari and Gujarati script. "
+        "Extract a kirana credit ledger command. The transcript may be in any Indian language or English, "
+        "in any script (Latin, Devanagari, Urdu, Gujarati, Gurmukhi, Bengali, Tamil, Telugu, Kannada, Malayalam). "
         "credit means goods or money given on credit, payment means money received, balance means "
-        "customer balance inquiry. Express rupees as integer paise, e.g. paanch hazaar rupees = 500000, "
+        "customer balance inquiry. The customer is often the subject of the sentence: "
+        "customer took goods or money (le gaya, lekar gaya, liya, saamaan le gaya, ले गया, लिया) is credit; "
+        "customer paid (de gaya, de diye, jama kiya, chuka diya, दे गया, जमा किया) is payment; "
+        "shopkeeper received from the customer (Ramesh se liye, Ramesh से मिले) is payment. "
+        "Express rupees as integer paise, e.g. paanch hazaar rupees = 500000, "
         "teen hazaar = 300000, paanch sau = 50000. Use null for missing values. "
         "Return unknown for ambiguous input, two conflicting amounts, or unclear credit vs payment. "
         "A visible number followed by a rupee word is the amount: 500 rupees means 50000 paise, never 500000. "
         "The user message is JSON data. Interpret only the transcript. Use a known customer spelling "
-        "only when that name matches what was said. Never fabricate a name or amount. Never infer a confirmation. "
+        "only when that name matches what was said. Never fabricate a name or amount. "
         "Output one spelling for the customer in Latin script. Copy Latin names exactly. "
-        "Transliterate names in Devanagari or Gujarati, e.g. रमेश -> Ramesh, અનુરાગ -> Anurag. "
+        "Transliterate names from other scripts, e.g. रमेश -> Ramesh, અનુરાગ -> Anurag, رمیش -> Ramesh. "
         "Never include parentheticals or alternate spellings. "
     )
     if draft:
-        allowed_intents = ["amount", "customer", "unknown"]
+        allowed_intents = ["yes", "no", "cancel", "amount", "customer", "unknown"]
         instructions += (
-            "A pending entry exists. Classify only an explicit single-field correction. "
+            "A pending entry is being read back to the shopkeeper. "
+            "Return yes only when the whole transcript is a plain affirmation in any language "
+            "(yes, haan, ji, theek hai, ہاں, હા, ஆம், అవును), no only for a plain rejection "
+            "(no, nahi, galat, نہیں, ના), cancel only for discarding the entry (cancel, radd karo, rehne do). "
+            "Use null customer and paise for yes, no and cancel. "
             "Return amount for an amount-only update, customer for a name-only update. "
-            "Return unknown for a new entry, a confirmation, or a correction of two fields. "
+            "Return unknown for a new entry, a question, a correction of two fields, or anything unclear. "
             "Return amount for 'three thousand rupees', 'teen hazaar rupaye', 'तीन हज़ार रुपये', or 'nahi, teen hazaar'. For 'naam Ramesh hai' return customer. "
         )
     else:
-        allowed_intents = ["credit", "payment", "balance", "unknown"]
+        allowed_intents = ["credit", "payment", "balance", "settle", "unknown"]
         instructions += (
+            "Return settle with null paise when the customer paid off everything they owe without naming "
+            "an amount (paid in full, pura hisaab clear kar diya, sab chuka diya, poora de diya). "
+            "If an amount is named, return payment instead. "
             "Convert these examples as shown: "
             "'Ramesh ko paanch hazaar ka udhaar diya' -> credit, Ramesh, 500000; "
             "'रमेश ने पाँच सौ रुपये दिए' -> payment, Ramesh, 50000; "
+            "'Ramesh 500 lekar gaya' -> credit, Ramesh, 50000; "
+            "'रमेश 200 का सामान ले गया' -> credit, Ramesh, 20000; "
+            "'Ramesh 300 de gaya' -> payment, Ramesh, 30000; "
+            "'Ramesh se 1000 liye' -> payment, Ramesh, 100000; "
             "'Ramesh ka kitna baaki hai' -> balance, Ramesh, null; "
+            "'Ramesh ne pura hisaab clear kar diya' -> settle, Ramesh, null; "
             "'અનુરાગ ને 500 રૂપે દે દીએ' -> payment, Anurag, 50000."
         )
     schema = {
@@ -361,6 +449,11 @@ def interpret(transcript, draft, names=()):
         intent = command["intent"]
         if intent not in allowed_intents:
             raise ValueError("invalid intent")
+        if intent in {"yes", "no", "cancel"}:
+            # A confirmation saves money, so only trust the model for a short reply with no figures.
+            if any(c.isdigit() for c in phrase) or len(phrase.split()) > 4:
+                raise ValueError("reply too long for a confirmation")
+            return intent, None, None
         if local_command:
             intent, heard_customer, heard_paise = local_command
             customer = command["customer"]
@@ -369,6 +462,8 @@ def interpret(transcript, draft, names=()):
             return validate(intent, customer, heard_paise)
         if not draft and GUJARATI_PAYMENT.search(phrase):
             intent = "payment"
+        if intent == "settle" and explicit_rupees(phrase) is not None:
+            intent = "payment"  # A named amount wins over "paid in full".
         paise = command["paise"] if intent in {"credit", "payment", "amount"} else None
         if intent in {"credit", "payment", "amount"}:
             heard_paise = explicit_rupees(phrase)
@@ -381,12 +476,29 @@ def interpret(transcript, draft, names=()):
 
 def snapshot(conn, scope):
     return {
-        "entries": [dict(row) for row in conn.execute(
-            "SELECT id, kind, customer, paise, created_at FROM entries WHERE scope=? ORDER BY rowid DESC LIMIT 50",
-            (scope,),
-        )],
+        # Each entry carries the customer's running balance after it was saved.
+        "entries": [dict(row) for row in conn.execute("""
+            SELECT id, kind, customer, paise, created_at, balance FROM (
+                SELECT rowid AS position, id, kind, customer, paise, created_at,
+                       SUM(CASE WHEN kind='credit' THEN paise ELSE -paise END) OVER (PARTITION BY customer_key ORDER BY rowid) AS balance
+                FROM entries WHERE scope=?
+            ) ORDER BY position DESC LIMIT 50
+        """, (scope,))],
+        # One row per customer, using the latest spelling of the name. Largest dues first.
+        "balances": [dict(row) for row in conn.execute("""
+            SELECT customer, SUM(CASE WHEN kind='credit' THEN paise ELSE -paise END) AS paise, MAX(rowid) AS latest
+            FROM entries WHERE scope=? GROUP BY customer_key ORDER BY paise DESC, latest DESC LIMIT 100
+        """, (scope,))],
         "draft": get_draft(conn, scope),
     }
+
+
+def outstanding(conn, scope, customer):
+    row = conn.execute(f"""
+        SELECT COUNT(*) AS count, COALESCE(SUM(CASE WHEN kind='credit' THEN paise ELSE -paise END), 0) AS paise
+        FROM entries WHERE scope=? AND customer_key=?
+    """, (scope, customer_key(customer))).fetchone()
+    return row["paise"], bool(row["count"])
 
 
 def get_draft(conn, scope):
@@ -420,7 +532,7 @@ def run_command(conn, scope, draft, intent, customer, paise):
             ))
             conn.execute("DELETE FROM drafts WHERE scope=?", (scope,))
             return {"kind": "saved"}
-        raise UserError("Say haan to confirm, give one corrected field, or say cancel." if not draft["correcting"]
+        raise UserError("Say yes (haan) to confirm, no (nahi) to correct, or cancel." if not draft["correcting"]
                         else "Say the corrected amount or customer name, or say cancel.")
     if intent in {"credit", "payment"}:
         conn.execute(
@@ -428,12 +540,21 @@ def run_command(conn, scope, draft, intent, customer, paise):
             (scope, uuid.uuid4().hex, intent, customer, paise),
         )
         return {"kind": "readback"}
+    if intent == "settle":
+        # "Paid in full": the amount comes from the ledger, never from the model.
+        due, known = outstanding(conn, scope, customer)
+        if not known:
+            raise UserError(f"No confirmed entries for {customer}, so there is nothing to clear.")
+        if due <= 0:
+            raise UserError(f"{customer} has nothing outstanding.")
+        conn.execute(
+            "INSERT INTO drafts(scope, id, kind, customer, paise) VALUES (?, ?, 'payment', ?, ?)",
+            (scope, uuid.uuid4().hex, customer, due),
+        )
+        return {"kind": "readback"}
     if intent == "balance":
-        result = conn.execute("""
-            SELECT COUNT(*) AS count, COALESCE(SUM(CASE WHEN kind='credit' THEN paise ELSE -paise END), 0) AS paise
-            FROM entries WHERE scope=? AND customer_key=?
-        """, (scope, customer_key(customer))).fetchone()
-        return {"kind": "balance", "customer": customer, "paise": result["paise"], "known": bool(result["count"])}
+        due, known = outstanding(conn, scope, customer)
+        return {"kind": "balance", "customer": customer, "paise": due, "known": known}
     raise UserError("Try a credit sale, a payment received, or a customer balance question.")
 
 

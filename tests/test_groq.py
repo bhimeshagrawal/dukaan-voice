@@ -109,7 +109,7 @@ class CommandFailureTests(unittest.TestCase):
             self.assertEqual(payload["transcript"], transcript)
             self.assertIn("command interpretation timed out", payload["error"])
             with app.database() as conn:
-                self.assertEqual(app.snapshot(conn, "live:" + "a" * 32), {"entries": [], "draft": None})
+                self.assertEqual(app.snapshot(conn, "live:" + "a" * 32), {"entries": [], "balances": [], "draft": None})
 
 
 if __name__ == "__main__":

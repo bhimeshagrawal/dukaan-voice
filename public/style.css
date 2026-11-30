@@ -107,3 +107,11 @@ button.example:hover:not(:disabled) { background: #e8dbf7; }
   .ledger { min-height: 640px; }
   .empty-icon { width: 86px; height: 86px; }
 }
+
+#balances-wrap { padding: 0 26px; }
+#balances-wrap h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 16px 3px 4px; }
+#balances { margin: 0; padding: 0; list-style: none; }
+#balances li { padding: 10px 3px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 14px; }
+.balance-amount[data-state="due"] { color: #b4462b; }
+.balance-amount[data-state="advance"] { color: #2f7d4f; }
+.balance-amount[data-state="settled"] { color: var(--muted); }
