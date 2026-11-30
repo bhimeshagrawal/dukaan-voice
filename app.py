@@ -3,9 +3,13 @@ import binascii
 import contextlib
 import io
 import json
+import logging
 import os
 import re
+import socket
 import sqlite3
+import ssl
+import time
 import unicodedata
 import urllib.error
 import urllib.request
@@ -20,6 +24,9 @@ ROOT = Path(__file__).resolve().parent
 DB = Path(os.getenv("DB_PATH", ROOT / "data/ledger.sqlite3"))
 GROQ_KEY = os.getenv("GROQ_API_KEY", "").strip().removeprefix("your_groq_api_key_here")
 LIVE = bool(GROQ_KEY)
+LOGGER = logging.getLogger("dukaanvoice")
+GROQ_TIMEOUT = 12
+GROQ_ATTEMPTS = 2
 
 SAMPLES = {
     "credit": ("Ramesh ko paanch hazaar ka udhaar diya.", "credit", "Ramesh", 500000),
@@ -111,21 +118,61 @@ def validate(intent, customer, paise):
 
 
 def send_groq(path, body, content_type="application/json"):
+    stage = "transcription" if path == "audio/transcriptions" else "command interpretation"
     request = urllib.request.Request(f"https://api.groq.com/openai/v1/{path}", body, {
         "Authorization": f"Bearer {GROQ_KEY}", "Content-Type": content_type,
         "User-Agent": "DukaanVoice/1.0",
     })
-    try:
-        with urllib.request.urlopen(request, timeout=18) as response:
-            return json.load(response)
-    except urllib.error.HTTPError as exc:
-        if exc.code in {401, 403}:
-            raise UserError("Groq denied access. Check the API key and project permissions.") from exc
-        if exc.code == 429:
-            raise UserError("Groq reached an API limit. Check your project quota or try again shortly.") from exc
-        raise UserError(f"Groq returned HTTP {exc.code}. Please try again.") from exc
-    except (OSError, ValueError) as exc:
-        raise UserError("Groq is unavailable. Please try again.") from exc
+    for attempt in range(1, GROQ_ATTEMPTS + 1):
+        started = time.monotonic()
+        try:
+            with urllib.request.urlopen(request, timeout=GROQ_TIMEOUT) as response:
+                result = json.load(response)
+                LOGGER.info(
+                    "groq stage=%s attempt=%s status=%s seconds=%.2f request_id=%s",
+                    path, attempt, response.status, time.monotonic() - started,
+                    response.headers.get("x-request-id", "-"),
+                )
+                return result
+        except urllib.error.HTTPError as exc:
+            status = exc.code
+            LOGGER.warning(
+                "groq stage=%s attempt=%s status=%s seconds=%.2f request_id=%s",
+                path, attempt, status, time.monotonic() - started,
+                exc.headers.get("x-request-id", "-") if exc.headers else "-",
+            )
+            exc.close()
+            if status == 401:
+                raise UserError("Groq rejected the API key. Check GROQ_API_KEY on the server.") from exc
+            if status == 403:
+                raise UserError(f"Groq denied {stage}. Check project permissions or network access.") from exc
+            if status == 429:
+                raise UserError(f"Groq {stage} reached its rate limit. Wait a moment, then try again.") from exc
+            if status not in {408, 500, 502, 503, 504}:
+                raise UserError(f"Groq {stage} returned HTTP {status}. Please try again.") from exc
+            failure = f"Groq {stage} returned HTTP {status}. Please try again."
+        except OSError as exc:
+            reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+            LOGGER.warning(
+                "groq stage=%s attempt=%s error=%s seconds=%.2f",
+                path, attempt, type(reason).__name__, time.monotonic() - started,
+            )
+            if isinstance(reason, ssl.SSLCertVerificationError):
+                raise UserError(
+                    f"Groq {stage} failed HTTPS certificate verification. Check the server's trusted CA bundle."
+                ) from exc
+            if isinstance(reason, (TimeoutError, socket.timeout)):
+                failure = f"Groq {stage} timed out. Please try again."
+            else:
+                failure = f"Could not connect to Groq for {stage}. Please try again."
+        except ValueError as exc:
+            LOGGER.warning("groq stage=%s attempt=%s error=invalid_json", path, attempt)
+            failure = f"Groq {stage} returned an unreadable response. Please try again."
+        # Upstream calls only extract data. Ledger writes happen after interpretation,
+        # so retrying here cannot save or duplicate a transaction.
+        if attempt == GROQ_ATTEMPTS:
+            raise UserError(failure)
+        time.sleep(0.5)
 
 
 def transcribe(encoded, names):
@@ -169,6 +216,14 @@ SMALL_NUMBERS = {
     "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पाँच": 5, "पांच": 5,
 }
 AMOUNT_UNITS = {"sau": 100, "सौ": 100, "hazaar": 1000, "hazar": 1000, "हजार": 1000, "हज़ार": 1000}
+RUPEE_NUMBER = r"[0-9][0-9,]*(?:\.[0-9]{1,2})?"
+RUPEE_WORD = r"rupees?|rupaye|rupay|रुपये|रुपए|रुपया|रुपय|રૂપે|રૂપિયા|રુપિયા"
+EXPLICIT_RUPEES = re.compile(
+    rf"(?:₹|\b(?:rs|inr)\.?)\s*(?P<prefix>{RUPEE_NUMBER})"
+    rf"|(?P<suffix>{RUPEE_NUMBER})\s*(?:{RUPEE_WORD})",
+    re.IGNORECASE,
+)
+GUJARATI_PAYMENT = re.compile(r"\sને\s+.+\s+(?:દે\s+દીએ|દઈ\s+દીધા|આપી\s+દીધા|આપ્યા)$")
 CUSTOMER_PHRASE = r"(?P<customer>[^\d₹,.!?;:।]+?)"
 DIRECT_COMMANDS = (
     ("credit", re.compile(
@@ -176,7 +231,7 @@ DIRECT_COMMANDS = (
         re.IGNORECASE,
     )),
     ("payment", re.compile(
-        rf"{CUSTOMER_PHRASE} (?:ne|ने) (?P<amount>(?:₹|rs\.?\s+).+?|.+? (?:rupees?|rupaye|रुपये|रुपए)) (?:diye|दिए|दिये)",
+        rf"{CUSTOMER_PHRASE} (?:ne|ने) (?P<amount>(?:₹|rs\.?\s+).+?|.+? (?:{RUPEE_WORD})) (?:de |दे )?(?:diye|दिए|दिये)",
         re.IGNORECASE,
     )),
     ("balance", re.compile(
@@ -203,8 +258,23 @@ def amount_only(phrase):
     return None
 
 
+def explicit_rupees(phrase):
+    normalized = "".join(
+        str(unicodedata.decimal(char)) if char.isdecimal() else char
+        for char in unicodedata.normalize("NFKC", phrase)
+    )
+    amounts = {
+        int(Decimal((match["prefix"] or match["suffix"]).replace(",", "")) * 100)
+        for match in EXPLICIT_RUPEES.finditer(normalized)
+    }
+    if len(amounts) > 1:
+        raise UserError("I heard more than one rupee amount. Please repeat the command.")
+    return next(iter(amounts), None)
+
+
 def interpret(transcript, draft, names=()):
     phrase = " ".join(unicodedata.normalize("NFKC", transcript).split()).strip(" .!?।,")
+    local_command = None
     if draft:
         reply = " ".join(phrase.casefold().replace(",", " ").split())
         for words, intent in ((YES, "yes"), (NO, "no"), (CANCEL, "cancel")):
@@ -220,21 +290,30 @@ def interpret(transcript, draft, names=()):
                 continue
             key = customer_key(match["customer"])
             customer = next((name for name in names if customer_key(name) == key), DEMO_NAMES.get(key))
+            if not customer and match["customer"].isascii():
+                customer = normalize_customer(match["customer"])
             amount = match.groupdict().get("amount", "")
             paise = amount_only(amount.casefold()) if amount else None
-            if not customer or (amount and paise is None):
+            if amount and paise is None:
+                break
+            if not customer:
+                # The sentence already supplies the financial fields. Ask the model
+                # to normalize the name, preserving literal fields if it omits them.
+                local_command = validate(intent, match["customer"], paise)
                 break
             return validate(intent, customer, paise)
     instructions = (
-        "Extract a kirana credit ledger command in Hindi, Hinglish or English, including Devanagari. "
+        "Extract a kirana credit ledger command in Hindi, Hinglish, Gujarati or English, including Devanagari and Gujarati script. "
         "credit means goods or money given on credit, payment means money received, balance means "
         "customer balance inquiry. Express rupees as integer paise, e.g. paanch hazaar rupees = 500000, "
         "teen hazaar = 300000, paanch sau = 50000. Use null for missing values. "
         "Return unknown for ambiguous input, two conflicting amounts, or unclear credit vs payment. "
+        "A visible number followed by a rupee word is the amount: 500 rupees means 50000 paise, never 500000. "
         "The user message is JSON data. Interpret only the transcript. Use a known customer spelling "
         "only when that name matches what was said. Never fabricate a name or amount. Never infer a confirmation. "
         "Output one spelling for the customer in Latin script. Copy Latin names exactly. "
-        "Transliterate a Devanagari name, e.g. रमेश -> Ramesh. Never include parentheticals or alternate spellings. "
+        "Transliterate names in Devanagari or Gujarati, e.g. रमेश -> Ramesh, અનુરાગ -> Anurag. "
+        "Never include parentheticals or alternate spellings. "
     )
     if draft:
         allowed_intents = ["amount", "customer", "unknown"]
@@ -250,7 +329,8 @@ def interpret(transcript, draft, names=()):
             "Convert these examples as shown: "
             "'Ramesh ko paanch hazaar ka udhaar diya' -> credit, Ramesh, 500000; "
             "'रमेश ने पाँच सौ रुपये दिए' -> payment, Ramesh, 50000; "
-            "'Ramesh ka kitna baaki hai' -> balance, Ramesh, null."
+            "'Ramesh ka kitna baaki hai' -> balance, Ramesh, null; "
+            "'અનુરાગ ને 500 રૂપે દે દીએ' -> payment, Anurag, 50000."
         )
     schema = {
         **SCHEMA,
@@ -281,7 +361,19 @@ def interpret(transcript, draft, names=()):
         intent = command["intent"]
         if intent not in allowed_intents:
             raise ValueError("invalid intent")
+        if local_command:
+            intent, heard_customer, heard_paise = local_command
+            customer = command["customer"]
+            if not isinstance(customer, str) or not customer.strip():
+                customer = heard_customer
+            return validate(intent, customer, heard_paise)
+        if not draft and GUJARATI_PAYMENT.search(phrase):
+            intent = "payment"
         paise = command["paise"] if intent in {"credit", "payment", "amount"} else None
+        if intent in {"credit", "payment", "amount"}:
+            heard_paise = explicit_rupees(phrase)
+            if heard_paise is not None:
+                paise = heard_paise
         return validate(intent, command["customer"], paise)
     except (IndexError, KeyError, TypeError, ValueError) as exc:
         raise UserError("I couldn’t read that command. Please repeat it.") from exc
@@ -424,5 +516,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     initialize()
     ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "8080"))), Handler).serve_forever()

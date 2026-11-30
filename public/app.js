@@ -127,7 +127,7 @@ function render() {
 
 async function call(path, payload) {
   const headers = { "X-Ledger-Id": id, "X-Ledger-Mode": mode };
-  const options = { headers, signal: AbortSignal.timeout(payload ? 45_000 : 8_000) };
+  const options = { headers, signal: AbortSignal.timeout(payload ? 60_000 : 8_000) };
   if (payload) {
     headers["Content-Type"] = "application/json";
     options.method = "POST";
