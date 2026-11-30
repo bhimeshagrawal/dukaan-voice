@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fbf6ef">
+  <title>DukaanVoice | Credit ledger</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="shop-icon" aria-hidden="true">▤</span>DukaanVoice</div>
+    <button id="mode" class="mode" disabled>Loading</button>
+  </header>
+  <main>
+    <div class="intro">
+      <h1>Your credit ledger</h1>
+      <p>Record credit, log payments, and check balances by voice.</p>
+    </div>
+    <div class="columns">
+      <section class="panel command" aria-labelledby="voice-heading">
+        <h2 id="voice-heading"><span class="wave" aria-hidden="true">▥</span>Speak a command</h2>
+        <div class="mic-ring">
+          <button id="mic" class="mic" type="button" aria-label="Start recording" disabled>
+            <span class="mic-icon" aria-hidden="true"><i></i></span>
+          </button>
+        </div>
+        <p id="instruction" class="instruction" role="status">Connecting to your ledger…</p>
+        <div id="response" class="response" role="status" aria-live="polite" hidden>
+          <strong id="reply"></strong>
+          <span id="transcript"></span>
+        </div>
+        <div id="command-error" class="response" data-kind="error" role="alert" hidden>
+          <strong id="error-message"></strong>
+          <span id="error-transcript"></span>
+        </div>
+        <div class="examples">
+          <p id="examples-label">Try saying</p>
+          <div id="examples"></div>
+        </div>
+      </section>
+      <section class="panel ledger" aria-labelledby="ledger-heading">
+        <h2 id="ledger-heading"><span aria-hidden="true">☷</span>Ledger activity</h2>
+        <div id="empty" class="empty">
+          <span class="empty-icon" aria-hidden="true">☷</span>
+          <strong>No confirmed entries yet</strong>
+          <p>Your entries appear here once you confirm them.</p>
+        </div>
+        <ul id="entries" aria-label="Confirmed ledger entries" hidden></ul>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

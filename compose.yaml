@@ -1,0 +1,12 @@
+services:
+  dukaanvoice:
+    build: .
+    ports:
+      - "127.0.0.1:${PORT:-8080}:8080"
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      DB_PATH: ${DB_PATH:-/data/ledger.sqlite3}
+    volumes:
+      - ledger:/data
+volumes:
+  ledger:
