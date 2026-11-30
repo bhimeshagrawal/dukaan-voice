@@ -18,8 +18,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 DB = Path(os.getenv("DB_PATH", ROOT / "data/ledger.sqlite3"))
-OPENAI_KEY = os.getenv("OPENAI_API_KEY", "").strip().removeprefix("your_openai_api_key_here")
-LIVE = bool(OPENAI_KEY)
+GROQ_KEY = os.getenv("GROQ_API_KEY", "").strip().removeprefix("your_groq_api_key_here")
+LIVE = bool(GROQ_KEY)
 
 SAMPLES = {
     "credit": ("Ramesh ko paanch hazaar ka udhaar diya.", "credit", "Ramesh", 500000),
@@ -110,21 +110,22 @@ def validate(intent, customer, paise):
     return intent, customer, paise
 
 
-def send_openai(path, body, content_type="application/json"):
-    request = urllib.request.Request(f"https://api.openai.com/v1/{path}", body, {
-        "Authorization": f"Bearer {OPENAI_KEY}", "Content-Type": content_type,
+def send_groq(path, body, content_type="application/json"):
+    request = urllib.request.Request(f"https://api.groq.com/openai/v1/{path}", body, {
+        "Authorization": f"Bearer {GROQ_KEY}", "Content-Type": content_type,
+        "User-Agent": "DukaanVoice/1.0",
     })
     try:
         with urllib.request.urlopen(request, timeout=18) as response:
             return json.load(response)
     except urllib.error.HTTPError as exc:
         if exc.code in {401, 403}:
-            raise UserError("OpenAI denied access. Check the API key and project permissions.") from exc
+            raise UserError("Groq denied access. Check the API key and project permissions.") from exc
         if exc.code == 429:
-            raise UserError("OpenAI reached an API limit. Check your project quota or try again shortly.") from exc
-        raise UserError(f"OpenAI returned HTTP {exc.code}. Please try again.") from exc
+            raise UserError("Groq reached an API limit. Check your project quota or try again shortly.") from exc
+        raise UserError(f"Groq returned HTTP {exc.code}. Please try again.") from exc
     except (OSError, ValueError) as exc:
-        raise UserError("OpenAI is unavailable. Please try again.") from exc
+        raise UserError("Groq is unavailable. Please try again.") from exc
 
 
 def transcribe(encoded, names):
@@ -140,9 +141,9 @@ def transcribe(encoded, names):
     boundary = uuid.uuid4().hex
     prompt = "हिंदी और Hinglish में किराना बहीखाता। शब्दावली: उधार, बाकी, रुपये, भुगतान।"
     if names:
-        prompt += " ग्राहकों के नाम: " + json.dumps(list(names), ensure_ascii=False)
+        prompt += " ग्राहकों के नाम: " + json.dumps(list(names)[:12], ensure_ascii=False)
     fields = [
-        ("model", "gpt-4o-mini-transcribe"),
+        ("model", "whisper-large-v3"),
         ("response_format", "json"),
         ("prompt", prompt),
     ]
@@ -156,7 +157,7 @@ def transcribe(encoded, names):
         wav,
         f"\r\n--{boundary}--\r\n".encode(),
     ])
-    result = send_openai("audio/transcriptions", b"".join(parts), f"multipart/form-data; boundary={boundary}")
+    result = send_groq("audio/transcriptions", b"".join(parts), f"multipart/form-data; boundary={boundary}")
     transcript = result.get("text", "") if isinstance(result, dict) else ""
     if not isinstance(transcript, str) or not any(c.isalnum() for c in transcript):
         raise UserError("Samajh nahi aaya. Please repeat the command.")
@@ -259,29 +260,30 @@ def interpret(transcript, draft, names=()):
         },
     }
     payload = {
-        "model": "gpt-4.1-mini",
-        "store": False,
-        "instructions": instructions,
-        "input": json.dumps({"transcript": transcript, "known_customers": list(names)}, ensure_ascii=False),
-        "text": {"format": {
-            "type": "json_schema", "name": "ledger_command", "strict": True, "schema": schema,
+        "model": "openai/gpt-oss-20b",
+        "messages": [
+            {"role": "system", "content": instructions},
+            {"role": "user", "content": json.dumps(
+                {"transcript": transcript, "known_customers": list(names)}, ensure_ascii=False,
+            )},
+        ],
+        "response_format": {"type": "json_schema", "json_schema": {
+            "name": "ledger_command", "strict": True, "schema": schema,
         }},
     }
-    result = send_openai("responses", json.dumps(payload).encode())
+    result = send_groq("chat/completions", json.dumps(payload).encode())
     try:
-        if result["status"] != "completed":
+        choice = result["choices"][0]
+        if choice["finish_reason"] != "stop":
             raise ValueError("incomplete response")
-        output_text = next(
-            content["text"] for item in result["output"] if item["type"] == "message"
-            for content in item["content"] if content["type"] == "output_text"
-        )
+        output_text = choice["message"]["content"]
         command = json.loads(output_text)
         intent = command["intent"]
         if intent not in allowed_intents:
             raise ValueError("invalid intent")
         paise = command["paise"] if intent in {"credit", "payment", "amount"} else None
         return validate(intent, command["customer"], paise)
-    except (KeyError, StopIteration, TypeError, ValueError) as exc:
+    except (IndexError, KeyError, TypeError, ValueError) as exc:
         raise UserError("I couldn’t read that command. Please repeat it.") from exc
 
 
@@ -404,7 +406,7 @@ class Handler(BaseHTTPRequestHandler):
                 transcript, intent, customer, paise = SAMPLES[sample]
             else:
                 if not LIVE:
-                    raise UserError("Set OPENAI_API_KEY to enable live voice. Sample mode is available.")
+                    raise UserError("Set GROQ_API_KEY to enable live voice. Sample mode is available.")
                 transcript = transcribe(payload.get("audio"), names)
                 intent, customer, paise = interpret(transcript, draft, names)
 

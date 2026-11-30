@@ -84,12 +84,12 @@ function render() {
   const busy = phase !== "idle";
   $("mode").textContent = mode === "live" ? "Live voice" : "Sample mode";
   $("mode").disabled = !liveAvailable || busy || Boolean(recording);
-  $("mode").title = liveAvailable ? "Switch between live voice and sample mode" : "OpenAI API key not set";
+  $("mode").title = liveAvailable ? "Switch between live voice and sample mode" : "Groq API key not set";
   $("mic").disabled = (busy && !recording) || mode === "sample";
   $("mic").classList.toggle("recording", recording);
   $("mic").setAttribute("aria-label", recording ? "Stop recording" : "Start recording");
   $("instruction").textContent = phaseMessages[phase] ?? (
-    mode === "sample" ? (liveAvailable ? "Choose a sample command below." : "OpenAI API key not set. Try a sample below.") :
+    mode === "sample" ? (liveAvailable ? "Choose a sample command below." : "Groq API key not set. Try a sample below.") :
       draft ? "Tap to speak your reply" : "Tap the microphone and speak your command"
   );
   $("examples-label").textContent = mode === "sample" ? "Sample commands" : draft ? "Reply by voice" : "Try saying";
