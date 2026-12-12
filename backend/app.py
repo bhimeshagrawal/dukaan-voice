@@ -434,7 +434,7 @@ class Handler(BaseHTTPRequestHandler):
         return f"live:{client}"
 
     def do_GET(self):
-        if self.path == "/":
+        if self.path.partition("?")[0] in {"/", "/ledger", "/ledger/"}:
             index = FRONTEND / "index.html"
             if not index.is_file():
                 return self.send_data(503, {"error": "Build the frontend with npm --prefix frontend run build."})

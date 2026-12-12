@@ -6,11 +6,11 @@ DukaanVoice is a voice-operated customer credit ledger. Use the microphone to re
 
 1. Accept the access conditions on the [SraVaani-1.0](https://huggingface.co/ARTPARK-IISc/SraVaani-1.0) and [Indic Parler-TTS](https://huggingface.co/ai4bharat/indic-parler-tts) model pages using the same Hugging Face account.
 2. Set `HF_TOKEN` in your local `.env` using a token with read access to both models. The defaults for the other settings are in [.env.example](.env.example).
-3. Run `docker compose up --build` and open <http://localhost:8080> once the speech models have loaded. The first launch downloads both checkpoints and the Ollama command model.
+3. Run `docker compose up --build` and open <http://localhost:8080> once the speech models have loaded. Select **Open ledger** or go directly to <http://localhost:8080/ledger>. The first launch downloads both checkpoints and the Ollama command model.
 
-Tap the microphone, allow access, and speak a command. Pause to hear the reply. The microphone resumes listening after playback. Tap Stop to end the conversation. Microphone access requires localhost or HTTPS.
+Tap the microphone, allow access, and speak a command. Tap again to finish recording and hear the reply. Tap the microphone again for the next command. Microphone access requires localhost or HTTPS.
 
-SraVaani-1.0 handles speech recognition, Indic Parler-TTS speaks the replies, and Ollama interprets ledger commands. Replies support Hindi and English. The initial transcript’s script determines the reply language for the session. Model inference runs locally, and Docker volumes persist both the model cache and the ledger.
+SraVaani-1.0 handles speech recognition and Ollama interprets ledger commands. The browser uses an installed voice for spoken replies when it has one in the reply language. Indic Parler-TTS generates the reply when browser speech is unavailable. Replies support Hindi and English. The transcript’s script determines the reply language. Model inference runs locally, and Docker volumes persist both the model cache and the ledger.
 
 ## Spoken numbers
 

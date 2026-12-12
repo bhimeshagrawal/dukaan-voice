@@ -11,8 +11,8 @@ function EmptyLedger() {
           <path d="M4 6h.01M4 12h.01M4 18h.01" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
         </svg>
       </span>
-      <strong>No confirmed entries</strong>
-      <p>Confirmed credit and payments will appear here.</p>
+      <strong>No entries yet</strong>
+      <p>Saved sales and payments will appear here.</p>
     </div>
   );
 }
@@ -75,7 +75,7 @@ export default function LedgerActivity({ balances, entries, prices = [], visible
                       )}
                     </div>
                   </div>
-                  <strong className="entry-amount">{{ credit: "+", payment: "−" }[entry.kind] ?? ""}{money(entry.paise)}</strong>
+                  <strong className="entry-amount" data-kind={entry.kind}>{{ credit: "+", payment: "−" }[entry.kind] ?? ""}{money(entry.paise)}</strong>
                 </li>
               );
             })}

@@ -1,4 +1,4 @@
-import { playAudio } from "../voice/playback.js";
+import { playAudio, playBrowserSpeech } from "../voice/playback.js";
 import { clipPayload, encodeWav, recordTurn } from "../voice/recording.js";
 import { balanceText, money, unitLabel } from "./format.js";
 import { requestLedger, requestRecording, requestSpeech } from "./ledgerApi.js";
@@ -13,6 +13,7 @@ let ledgerReady = false;
 let phase = "loading";
 let conversation = null;
 let speakerWarning = "";
+let playing = null;
 
 let response = null;
 let commandError = null;
@@ -38,40 +39,27 @@ function publish() {
 
 publish();
 
-// Speak with the browser's own voice when the server has no local TTS (LOCAL_TTS=off).
-function browserSpeak(text, language, signal) {
-  return new Promise((resolve) => {
-    if (!window.speechSynthesis || signal.aborted) return resolve(false);
-    const voices = speechSynthesis.getVoices();
-    const prefix = language === "hi" ? "hi" : "en";
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.voice = voices.find((voice) => voice.lang === `${prefix}-IN`) ??
-      voices.find((voice) => voice.lang.startsWith(prefix)) ?? null;
-    utterance.lang = utterance.voice?.lang ?? (language === "hi" ? "hi-IN" : "en-IN");
-    utterance.onend = () => resolve(true);
-    utterance.onerror = () => resolve(false);
-    signal.addEventListener("abort", () => { speechSynthesis.cancel(); resolve(false); }, { once: true });
-    speechSynthesis.cancel();
-    speechSynthesis.speak(utterance);
-  });
-}
-
-let serverSpeech = true;
-
 async function playReply(reply, session) {
   const { context, stop: { signal } } = session;
   const language = session.language ?? "hi";
   const text = language === "hi" ? reply.hindi : reply.english;
-  if (serverSpeech) {
-    try {
-      const bytes = await requestSpeech(text, language, AbortSignal.any([signal, AbortSignal.timeout(95_000)]));
-      return await playAudio(context, bytes, signal);
-    } catch (error) {
-      if (signal.aborted) return false;
-      serverSpeech = false;  // Fall back to the browser voice for the rest of the session.
-    }
+  function onStart() {
+    if (conversation !== session) return;
+    phase = "speaking";
+    publish();
   }
-  return browserSpeak(text, language, signal);
+  if (await playBrowserSpeech(text, language, signal, onStart)) return true;
+  if (signal.aborted) return false;
+  if (phase !== "generatingReply") {
+    phase = "generatingReply";
+    publish();
+  }
+  try {
+    const bytes = await requestSpeech(text, language, AbortSignal.any([signal, AbortSignal.timeout(95_000)]));
+    return await playAudio(context, bytes, signal, onStart);
+  } catch {
+    return false;
+  }
 }
 
 function show(message, transcript = "", kind = "", hindi = "", english = message, recordingId = null) {
@@ -148,8 +136,6 @@ async function loadLedger() {
   balances = data.balances;
   prices = data.prices ?? [];
 }
-
-let playing = null;  // { id, audio, url } for the recording being replayed
 
 // Replay a saved voice command (spec 05). Tapping the same one again stops it.
 export async function playRecording(id) {
@@ -275,10 +261,10 @@ async function submit(audio, session, clip = null) {
     } catch { /* Keep the last available ledger. */ }
   }
   if (session && conversation === session && reply) {
-    phase = "speaking";
+    phase = "generatingReply";
     publish();
     if (!await playReply(reply, session) && conversation === session) {
-      speakerWarning = "Couldn’t play the spoken reply. Tap the microphone to try again.";
+      speakerWarning = "Couldn’t play the spoken reply. Read the result below.";
       stopConversation();
     }
   }
@@ -315,6 +301,7 @@ function listen(session) {
         stopConversation();
         return;
       }
+      session.stream.getTracks().forEach((track) => track.stop());
       phase = "preparing";
       publish();
       try {
@@ -348,6 +335,8 @@ export async function toggleConversation() {
     speakerWarning = "";
     commandError = null;
     publish();
+    // Some browsers populate their voice list asynchronously after the first request.
+    window.speechSynthesis?.getVoices();
     const ready = context.resume().then(() => true, () => false);
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } });
     if (conversation !== session) {

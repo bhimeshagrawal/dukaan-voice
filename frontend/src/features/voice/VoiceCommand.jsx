@@ -9,6 +9,7 @@ const phaseMessages = {
   recording: "Listening… tap again when you're done",
   preparing: "Preparing your recording…",
   processing: "Processing your voice command…",
+  generatingReply: "Preparing the spoken reply…",
   speaking: "Speaking… wait for your turn",
 };
 
@@ -60,7 +61,8 @@ export default function VoiceCommand({ state, visible, busy }) {
   const instruction = phaseMessages[phase] ?? (speakerWarning ||
     (draft?.pricingItem ? `Tap and say the rate of ${draft.pricingItem}.` :
       draft ? "Tap and reply to the pending entry." :
-        "Tap the mic and speak. Entries save right away: tap ▶ to check, or Remove to undo."));
+        "Say a sale, payment, or balance question."));
+  const showExample = phase === "idle" && !draft && !speakerWarning && !response && !commandError;
 
   useLayoutEffect(() => {
     if (!restoreFocus.current || (busy && !offline)) return;
@@ -82,6 +84,7 @@ export default function VoiceCommand({ state, visible, busy }) {
           hidden={offline}>
           {instruction}
         </p>
+        {showExample ? <p className="command-example" lang="hi-Latn">“Ramesh ne ₹250 ka udhaar liya.”</p> : null}
         <CommandResponse result={response} draft={draft} playingId={state.playingId} />
         <CommandResponse result={commandError} error />
         {offline ? <button id="retry" className="action primary" type="button" onClick={retry}>Retry connection</button> : null}

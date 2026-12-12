@@ -9,16 +9,13 @@ export default function App() {
   const { ledgerReady, phase, balances, entries, prices } = state;
   const busy = phase !== "idle";
   const visible = ledgerReady && phase !== "loading";
-  const status = ledgerReady ? "Live voice" : phase === "loading" ? "Connecting…" : "Offline";
+  const connection = ledgerReady ? "ready" : phase === "loading" ? "connecting" : "offline";
 
   return (
     <>
-      <AppHeader status={status} />
-      <main>
-        <div className="intro">
-          <h1>Credit ledger</h1>
-          <p>Record credit, log payments, and check balances by voice.</p>
-        </div>
+      <AppHeader connection={connection} />
+      <main className="workspace">
+        <h1>Credit ledger</h1>
         <div className="columns">
           <VoiceCommand state={state} visible={visible} busy={busy} />
           <LedgerActivity balances={balances} entries={entries} prices={prices} visible={visible} offline={phase === "offline"}
