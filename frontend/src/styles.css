@@ -220,3 +220,15 @@ h1 { font-size: clamp(2rem, 4vw, 2.5rem); font-weight: 650; letter-spacing: -.02
   .brand-icon { width: 34px; height: 34px; }
   .connection-status { padding-inline: 10px; }
 }
+
+/* Itemized bills (spec 01) */
+.bill { width: 100%; border-collapse: collapse; margin: 8px 0 4px; font-size: .9375rem; }
+.bill th, .bill td { padding: 5px 4px; border-bottom: 1px solid var(--outline); text-align: start; font-weight: 500; }
+.bill td:last-child { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bill td:nth-child(2) { color: var(--muted); }
+.bill tfoot th, .bill tfoot td { border-bottom: 0; font-weight: 750; padding-top: 8px; }
+.bill tr.asking { background: #fff4d6; }
+.ledger-group details summary { cursor: pointer; font-size: .8125rem; margin-top: 4px; color: var(--muted); }
+.entry-lines { margin: 4px 0 0; padding-inline-start: 16px; font-size: .875rem; color: var(--muted); }
+.entry-lines li { display: list-item; border: 0; padding: 0; }
+.rates summary { font-weight: 650; }

@@ -6,7 +6,7 @@ import VoiceCommand from "./features/voice/VoiceCommand.jsx";
 
 export default function App() {
   const state = useSyncExternalStore(subscribe, getSnapshot);
-  const { ledgerReady, phase, balances, entries } = state;
+  const { ledgerReady, phase, balances, entries, prices } = state;
   const busy = phase !== "idle";
   const visible = ledgerReady && phase !== "loading";
   const status = ledgerReady ? "Live voice" : phase === "loading" ? "Connecting…" : "Offline";
@@ -21,7 +21,7 @@ export default function App() {
         </div>
         <div className="columns">
           <VoiceCommand state={state} visible={visible} busy={busy} />
-          <LedgerActivity balances={balances} entries={entries} visible={visible} offline={phase === "offline"} />
+          <LedgerActivity balances={balances} entries={entries} prices={prices} visible={visible} offline={phase === "offline"} />
         </div>
       </main>
     </>

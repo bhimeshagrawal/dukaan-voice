@@ -1,6 +1,6 @@
 import { playAudio } from "../voice/playback.js";
 import { encodeWav, recordTurn } from "../voice/recording.js";
-import { balanceText, money } from "./format.js";
+import { balanceText, money, unitLabel } from "./format.js";
 import { requestLedger, requestSpeech } from "./ledgerApi.js";
 
 const spokenAmount = new Intl.NumberFormat("hi-IN-u-nu-latn");
@@ -8,6 +8,7 @@ const spokenAmount = new Intl.NumberFormat("hi-IN-u-nu-latn");
 let draft = null;
 let entries = [];
 let balances = [];
+let prices = [];
 let ledgerReady = false;
 let phase = "loading";
 let conversation = null;
@@ -29,7 +30,7 @@ export function getSnapshot() {
 
 function publish() {
   snapshot = {
-    phase, ledgerReady, draft, entries, balances, response, commandError,
+    phase, ledgerReady, draft, entries, balances, prices, response, commandError,
     conversationActive: Boolean(conversation), speakerWarning,
   };
   for (const listener of listeners) listener();
@@ -37,16 +38,40 @@ function publish() {
 
 publish();
 
+// Speak with the browser's own voice when the server has no local TTS (LOCAL_TTS=off).
+function browserSpeak(text, language, signal) {
+  return new Promise((resolve) => {
+    if (!window.speechSynthesis || signal.aborted) return resolve(false);
+    const voices = speechSynthesis.getVoices();
+    const prefix = language === "hi" ? "hi" : "en";
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.voice = voices.find((voice) => voice.lang === `${prefix}-IN`) ??
+      voices.find((voice) => voice.lang.startsWith(prefix)) ?? null;
+    utterance.lang = utterance.voice?.lang ?? (language === "hi" ? "hi-IN" : "en-IN");
+    utterance.onend = () => resolve(true);
+    utterance.onerror = () => resolve(false);
+    signal.addEventListener("abort", () => { speechSynthesis.cancel(); resolve(false); }, { once: true });
+    speechSynthesis.cancel();
+    speechSynthesis.speak(utterance);
+  });
+}
+
+let serverSpeech = true;
+
 async function playReply(reply, session) {
   const { context, stop: { signal } } = session;
   const language = session.language ?? "hi";
   const text = language === "hi" ? reply.hindi : reply.english;
-  try {
-    const bytes = await requestSpeech(text, language, AbortSignal.any([signal, AbortSignal.timeout(95_000)]));
-    return await playAudio(context, bytes, signal);
-  } catch {
-    return false;
+  if (serverSpeech) {
+    try {
+      const bytes = await requestSpeech(text, language, AbortSignal.any([signal, AbortSignal.timeout(95_000)]));
+      return await playAudio(context, bytes, signal);
+    } catch (error) {
+      if (signal.aborted) return false;
+      serverSpeech = false;  // Fall back to the browser voice for the rest of the session.
+    }
   }
+  return browserSpeak(text, language, signal);
 }
 
 function show(message, transcript = "", kind = "", hindi = "", english = message) {
@@ -58,7 +83,48 @@ function showError(error) {
   commandError = { message: error.message, transcript: error.transcript, kind: "error" };
 }
 
+const spokenUnits = { kg: ["किलो", "kilo"], g: ["ग्राम", "gram"], l: ["लीटर", "litre"], ml: ["एमएल", "ml"],
+  pc: ["", ""], dozen: ["दर्जन", "dozen"] };
+
+// Spoken bill read-back: full lines up to 3, otherwise the item count and total (BILL-15).
+function spokenBill() {
+  const lines = draft.items.filter((line) => line.name !== "Round-off");
+  const total = spokenAmount.format(draft.paise / 100);
+  const cash = draft.kind === "cash_sale";
+  const hindiKind = cash ? "कैश" : "उधार";
+  const englishKind = cash ? "cash sale" : "on credit";
+  if (lines.length > 3) {
+    return [`${draft.customer}, ${lines.length} चीज़ें, कुल ${total} रुपये ${hindiKind}। क्या यह सही है?`,
+      `${draft.customer}, ${lines.length} items, total ${total} rupees ${englishKind}. Is that correct?`];
+  }
+  const part = (line, index) => [line.quantity == null ? "" : `${Number(line.quantity.toFixed(3))} ${spokenUnits[line.unit][index]}`,
+    line.name, spokenAmount.format(line.paise / 100)].filter(Boolean).join(" ");
+  return [`${draft.customer}। ${lines.map((line) => part(line, 0)).join(", ")}। कुल ${total} रुपये ${hindiKind}। क्या यह सही है?`,
+    `${draft.customer}: ${lines.map((line) => part(line, 1)).join(", ")}. Total ${total} rupees ${englishKind}. Is that correct?`];
+}
+
 function showDraft(transcript = "", readAloud = false) {
+  if (draft.kind === "rate") {
+    const rate = `${money(draft.paise)}/${unitLabel(draft.unit)}`;
+    const amount = spokenAmount.format(draft.paise / 100);
+    return show(`Set rate · ${draft.customer} · ${rate}. Sahi hai?`, transcript, "draft",
+      readAloud ? `${draft.customer} का रेट ${amount} रुपये ${spokenUnits[draft.unit]?.[0] || "एक"}। क्या यह सही है?` : "",
+      `Set the rate of ${draft.customer} to ${amount} rupees per ${unitLabel(draft.unit)}. Is that correct?`);
+  }
+  if (draft.items) {
+    if (draft.pricingItem) {
+      return show(`${draft.pricingItem}: what is the rate?`, transcript, "draft",
+        readAloud ? `${draft.pricingItem} का रेट क्या है?` : "", `What is the rate of ${draft.pricingItem}?`);
+    }
+    if (draft.correcting) {
+      return show("Say what to change: an item, a rate, the name, or a round-off.", transcript, "draft",
+        readAloud ? "क्या बदलना है, बताइए।" : "", "What should I change?");
+    }
+    const label = draft.kind === "cash_sale" ? "cash sale" : "credit sale";
+    const [hindi, english] = spokenBill();
+    return show(`Confirm ${label} · ${draft.customer} · ${money(draft.paise)}. Sahi hai?`, transcript, "draft",
+      readAloud ? hindi : "", english);
+  }
   if (draft.correcting) {
     return show("Say the corrected amount or customer name.", transcript, "draft",
       readAloud ? "सही रकम या ग्राहक का नाम बताइए।" : "");
@@ -80,6 +146,7 @@ async function loadLedger() {
   draft = data.draft;
   entries = data.entries;
   balances = data.balances;
+  prices = data.prices ?? [];
 }
 
 async function submit(audio, session) {
@@ -97,9 +164,18 @@ async function submit(audio, session) {
     draft = data.draft;
     entries = data.entries;
     balances = data.balances;
+    prices = data.prices ?? [];
     const { kind, customer, paise, known } = data.result;
     if (draft) {
       reply = showDraft(data.transcript, true);
+    } else if (kind === "rate_saved") {
+      const { item, unit } = data.result;
+      reply = show(`Rate saved · ${item} · ${money(paise)}/${unitLabel(unit)}`, data.transcript, kind, "रेट सेव हो गया।",
+        `Saved the rate for ${item}.`);
+    } else if (kind === "saved" && entries[0]?.kind === "cash_sale") {
+      const entry = entries[0];
+      reply = show(`Saved cash sale · ${entry.customer} · ${money(entry.paise)}`, data.transcript, kind,
+        "कैश बिल सेव हो गया।", `Saved a cash sale of ${spokenAmount.format(entry.paise / 100)} rupees.`);
     } else if (kind === "saved") {
       const entry = entries[0];
       const amount = spokenAmount.format(Math.abs(entry.balance) / 100);
@@ -166,13 +242,13 @@ function stopConversation() {
 }
 
 function listen(session) {
-  recordTurn(session, {
+  session.turn = recordTurn(session, {
     onRecording() {
       phase = "recording";
       publish();
     },
     onSilence() {
-      showError(new Error("No speech detected. Tap the microphone and try again."));
+      showError(new Error("I didn't hear anything. Tap the microphone and speak, then tap again."));
       stopConversation();
     },
     async onComplete(blob) {
@@ -187,9 +263,8 @@ function listen(session) {
         const audio = await encodeWav(blob);
         if (conversation !== session) return;
         await submit(audio, session);
-        // Let the speaker audio fade before turning the microphone back on.
-        await new Promise((resolve) => setTimeout(resolve, 250));
-        if (conversation === session) listen(session);
+        // One turn per tap, as before: the mic stays off until the shopkeeper taps again.
+        if (conversation === session) stopConversation();
       } catch {
         if (conversation !== session) return;
         showError(new Error("I couldn't continue the conversation. Please try again."));
@@ -200,6 +275,7 @@ function listen(session) {
 }
 
 export async function toggleConversation() {
+  if (conversation && phase === "recording") return conversation.turn?.finish();
   if (conversation) return stopConversation();
   if (phase !== "idle" || !ledgerReady) return;
   let session;

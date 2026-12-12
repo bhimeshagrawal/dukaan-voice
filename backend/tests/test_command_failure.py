@@ -6,10 +6,16 @@ from email.message import Message
 from pathlib import Path
 from unittest.mock import patch
 
-from backend import app, commands
+from backend import app, commands, commands
 
 
 class CommandFailureTests(unittest.TestCase):
+    # These tests cover the command model, so the instant local rules are off.
+    def setUp(self):
+        local = patch.object(commands.local_rules, "interpret_locally", return_value=None)
+        local.start()
+        self.addCleanup(local.stop)
+
     def test_parser_failure_keeps_transcript_and_does_not_change_ledger(self):
         transcript = "अनुराग ने 500 रुपये दिये।"
         model = commands.OllamaCommandModel()
@@ -38,4 +44,5 @@ class CommandFailureTests(unittest.TestCase):
             self.assertEqual(payload["language"], "hi")
             self.assertIn("local command model timed out", payload["error"])
             with app.database() as conn:
-                self.assertEqual(app.snapshot(conn, "live:" + "a" * 32), {"entries": [], "balances": [], "draft": None})
+                ledger = app.snapshot(conn, "live:" + "a" * 32)
+                self.assertEqual((ledger["entries"], ledger["balances"], ledger["draft"]), ([], [], None))

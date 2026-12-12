@@ -1,4 +1,4 @@
-export default function Microphone({ active, busy, hasDraft, onToggle }) {
+export default function Microphone({ active, recording = false, busy, hasDraft, onToggle }) {
   return (
     <div className="live-controls">
       <button
@@ -18,7 +18,7 @@ export default function Microphone({ active, busy, hasDraft, onToggle }) {
             <rect x="5" y="5" width="14" height="14" rx="2" />
           </svg>
         </span>
-        <span>{active ? "Stop conversation" : hasDraft ? "Reply by voice" : "Start conversation"}</span>
+        <span>{recording ? "Tap to finish" : active ? "Stop" : hasDraft ? "Tap to reply" : "Tap to speak"}</span>
       </button>
     </div>
   );

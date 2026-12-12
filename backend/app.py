@@ -1,19 +1,24 @@
 import contextlib
+import difflib
 import json
 import logging
 import os
 import re
-import sqlite3
 import uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from fractions import Fraction
+
 if __package__:
+    from . import bills, db
     from .commands import CommandInterpreter, OllamaCommandModel, customer_key
     from .errors import UserError
     from .voice import Voice
 else:
+    import bills
+    import db
     from commands import CommandInterpreter, OllamaCommandModel, customer_key
     from errors import UserError
     from voice import Voice
@@ -23,6 +28,11 @@ ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend" / "dist"
 DB = Path(os.getenv("DB_PATH", ROOT / "data/ledger.sqlite3"))
 LOGGER = logging.getLogger("dukaanvoice")
+
+BILL_EDITS = {"edit_item", "remove_item", "add_item", "set_price", "round_off", "to_credit", "to_cash"}
+# Only credit and payment move a balance; cash sales never do (BILL-26).
+BALANCE_SUM = "SUM(CASE kind WHEN 'credit' THEN paise WHEN 'payment' THEN -paise ELSE 0 END)"
+BALANCE = f"CAST({BALANCE_SUM} AS BIGINT)"
 
 VOICE = Voice()
 COMMAND_INTERPRETER = CommandInterpreter(OllamaCommandModel())
@@ -38,69 +48,260 @@ ASSET_TYPES = {
 
 @contextlib.contextmanager
 def database():
-    with contextlib.closing(sqlite3.connect(DB)) as conn, conn:
-        conn.row_factory = sqlite3.Row
+    """PostgreSQL when DATABASE_URL is set, otherwise the SQLite file at DB_PATH."""
+    with db.connect(DB) as conn:
         yield conn
 
 
 def initialize():
-    DB.parent.mkdir(parents=True, exist_ok=True)
     with database() as conn:
-        conn.executescript("""
-        CREATE TABLE IF NOT EXISTS entries (
-            id TEXT PRIMARY KEY, scope TEXT NOT NULL, kind TEXT NOT NULL,
-            customer TEXT NOT NULL, customer_key TEXT NOT NULL, paise INTEGER NOT NULL,
-            created_at TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS entries_scope_customer ON entries(scope, customer_key);
-        CREATE TABLE IF NOT EXISTS drafts (
-            scope TEXT PRIMARY KEY, id TEXT NOT NULL, kind TEXT NOT NULL,
-            customer TEXT NOT NULL, paise INTEGER NOT NULL, correcting INTEGER NOT NULL DEFAULT 0
-        );
-        """)
+        conn.create_schema()
+    LOGGER.info("Ledger database: %s", "PostgreSQL" if db.database_url() else f"SQLite at {DB}")
 
 
 def snapshot(conn, scope):
-    return {
+    data = {
         # Each entry carries the customer's running balance after it was saved.
-        "entries": [dict(row) for row in conn.execute("""
+        "entries": [dict(row) for row in conn.execute(f"""
             SELECT id, kind, customer, paise, created_at, balance FROM (
-                SELECT rowid AS position, id, kind, customer, paise, created_at,
-                       SUM(CASE WHEN kind='credit' THEN paise ELSE -paise END) OVER (PARTITION BY customer_key ORDER BY rowid) AS balance
+                SELECT {{SEQ}} AS position, id, kind, customer, paise, created_at,
+                       CAST({BALANCE_SUM} OVER (PARTITION BY customer_key ORDER BY {{SEQ}}) AS BIGINT) AS balance
                 FROM entries WHERE scope=?
             ) ORDER BY position DESC LIMIT 50
         """, (scope,))],
-        # One row per customer, using the latest spelling of the name. Largest dues first.
-        "balances": [dict(row) for row in conn.execute("""
-            SELECT customer, SUM(CASE WHEN kind='credit' THEN paise ELSE -paise END) AS paise, MAX(rowid) AS latest
-            FROM entries WHERE scope=? GROUP BY customer_key ORDER BY paise DESC, latest DESC LIMIT 100
+        # One row per customer, using the latest spelling of the name. Largest dues first. No Walk-in.
+        "balances": [dict(row) for row in conn.execute(f"""
+            SELECT latest_entry.customer, totals.paise, totals.latest FROM (
+                SELECT customer_key, {BALANCE} AS paise, MAX({{SEQ}}) AS latest
+                FROM entries WHERE scope=? AND kind IN ('credit', 'payment') GROUP BY customer_key
+            ) AS totals JOIN entries AS latest_entry ON latest_entry.{{SEQ}} = totals.latest
+            ORDER BY totals.paise DESC, totals.latest DESC LIMIT 100
         """, (scope,))],
-        "draft": get_draft(conn, scope),
+        "prices": [dict(row) for row in conn.execute(
+            "SELECT name, unit, paise FROM prices WHERE scope=? ORDER BY lower(name)", (scope,),
+        )],
+        "draft": client_draft(get_draft(conn, scope)),
     }
+    lines = {}
+    ids = [entry["id"] for entry in data["entries"]]
+    if ids:
+        for row in conn.execute(
+            f"SELECT * FROM entry_items WHERE entry_id IN ({','.join('?' * len(ids))}) ORDER BY entry_id, position", ids,
+        ):
+            lines.setdefault(row["entry_id"], []).append(client_line(dict(row)))
+    for entry in data["entries"]:
+        entry["items"] = lines.get(entry["id"], [])
+    return data
+
+
+def client_line(line):
+    """Line as shown in the UI: quantity in the spoken unit, price per price unit."""
+    quantity = None
+    if line.get("quantity_milli") is not None:
+        quantity = float(Fraction(line["quantity_milli"], 1000) / bills.UNITS[line["unit"]][1])
+    return {"name": line["name"], "quantity": quantity, "unit": line.get("unit"),
+            "unitPaise": line.get("unit_paise"), "priceUnit": line.get("price_unit"), "paise": line.get("line_paise")}
+
+
+def client_draft(draft):
+    if not draft:
+        return None
+    result = {key: draft[key] for key in ("id", "kind", "customer", "paise", "correcting")}
+    if draft.get("rate_unit"):
+        result["unit"] = draft["rate_unit"]
+    if draft.get("items"):
+        result["items"] = [client_line(line) for line in draft["items"]]
+        result["pricing"] = draft.get("pricing")
+        if draft.get("pricing") is not None:
+            result["pricingItem"] = draft["items"][draft["pricing"]]["name"]
+    return result
 
 
 def outstanding(conn, scope, customer):
     row = conn.execute(f"""
-        SELECT COUNT(*) AS count, COALESCE(SUM(CASE WHEN kind='credit' THEN paise ELSE -paise END), 0) AS paise
-        FROM entries WHERE scope=? AND customer_key=?
+        SELECT COUNT(*) AS count, COALESCE({BALANCE}, 0) AS paise
+        FROM entries WHERE scope=? AND customer_key=? AND kind IN ('credit', 'payment')
     """, (scope, customer_key(customer))).fetchone()
     return row["paise"], bool(row["count"])
 
 
 def get_draft(conn, scope):
-    row = conn.execute("SELECT id, kind, customer, paise, correcting FROM drafts WHERE scope=?", (scope,)).fetchone()
-    return dict(row) if row else None
+    row = conn.execute(
+        "SELECT id, kind, customer, paise, correcting, items, pricing, rate_unit FROM drafts WHERE scope=?", (scope,),
+    ).fetchone()
+    if not row:
+        return None
+    draft = dict(row)
+    draft["items"] = json.loads(draft["items"]) if draft["items"] else None
+    return draft
+
+
+def catalog(conn, scope):
+    return {row["item_key"]: dict(row) for row in conn.execute(
+        "SELECT item_key, name, unit, paise FROM prices WHERE scope=?", (scope,),
+    )}
+
+
+def store_bill(conn, scope, draft_id, kind, customer, lines, new=False):
+    """Recompute and save a bill draft. Returns the command result (pricing or read-back)."""
+    try:
+        lines, item_total, unpriced = bills.recompute(lines)
+    except ValueError as exc:
+        raise UserError(str(exc)) from exc
+    if not any(line["name"] != bills.ROUND_OFF for line in lines):
+        raise UserError("That would leave the bill empty. Say cancel to discard it.")
+    if len(lines) > bills.MAX_LINES + 1:
+        raise UserError("Please split the order into two bills.")
+    total = bills.bill_total(lines)
+    if new:
+        conn.execute(
+            "INSERT INTO drafts(scope, id, kind, customer, paise, items, pricing) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (scope, draft_id, kind, customer, total, json.dumps(lines, ensure_ascii=False), unpriced),
+        )
+    else:
+        conn.execute(
+            "UPDATE drafts SET id=?, kind=?, customer=?, paise=?, items=?, pricing=?, correcting=0 WHERE scope=?",
+            (draft_id, kind, customer, total, json.dumps(lines, ensure_ascii=False), unpriced, scope),
+        )
+    return {"kind": "pricing" if unpriced is not None else "readback"}
+
+
+def one_line(lines, name):
+    matches = bills.find_line(lines, name)
+    if len(matches) != 1:
+        raise UserError(f"I couldn't tell which item “{name}” is. Please say the item name again." if matches
+                        else f"“{name}” isn't on this bill. Please say the item name again.")
+    return matches[0]
+
+
+def edit_bill(conn, scope, draft, intent, customer, value):
+    """Apply one voice edit to an itemized draft (BILL-10, 13, 16, 28)."""
+    lines = [line for line in draft["items"]]
+    kind = draft["kind"]
+    items_only = [line for line in lines if line["name"] != bills.ROUND_OFF]
+    if intent not in {"round_off", "to_credit", "to_cash", "customer"}:
+        lines = items_only  # Any item change clears a previous round-off.
+    if intent == "set_price":
+        index = value["index"] if "index" in value else one_line(lines, value["name"])
+        line = lines[index]
+        if line["quantity_milli"] is None:
+            raise UserError(f"{line['name']} has a fixed amount. Remove it and add it again to change it.")
+        unit = value.get("unit") or bills.PRICE_UNIT[line["unit"]]
+        unit = bills.PRICE_UNIT.get(unit, unit) if unit in {"g", "ml"} else unit
+        if bills.UNITS[unit][0] != bills.UNITS[line["unit"]][0]:
+            raise UserError(f"That rate doesn't match how {line['name']} was sold. Say the rate per {bills.PRICE_UNIT[line['unit']]}.")
+        if not 0 < value["paise"] <= bills.MAX_LINE_PAISE:
+            raise UserError("That rate looks wrong. Please say it again.")
+        line.update(unit_paise=value["paise"], price_unit=unit, learn=True)
+    elif intent == "edit_item":
+        line = lines[one_line(lines, value["name"])]
+        unit = value.get("unit") or line["unit"] or "pc"
+        if not 0 < value["quantity"] <= 1000:
+            raise UserError("That quantity looks wrong. Please say it again.")
+        if line["unit"] and bills.UNITS[unit][0] != bills.UNITS[line["unit"]][0]:
+            line.update(unit_paise=None, price_unit=bills.PRICE_UNIT[unit], learn=False)
+        line.update(quantity_milli=bills.to_base_milli(value["quantity"], unit), unit=unit,
+                    price_unit=line["price_unit"] or bills.PRICE_UNIT[unit])
+    elif intent == "remove_item":
+        del lines[one_line(lines, value["name"])]
+    elif intent == "add_item":
+        if len(lines) + len(value["lines"]) > bills.MAX_LINES:
+            raise UserError("Please split the order into two bills.")
+        lines += bills.apply_prices(value["lines"], catalog(conn, scope))
+    elif intent == "round_off":
+        if draft.get("pricing") is not None:
+            raise UserError(f"Tell me the rate of {lines[draft['pricing']]['name']} first.")
+        item_total = sum(line["line_paise"] for line in items_only)
+        difference = value["paise"] - item_total
+        if abs(Fraction(difference)) > item_total * bills.MAX_ROUND_OFF:
+            raise UserError("That's more than a 10% round-off. Change an item instead, or say cancel.")
+        lines = items_only + ([bills.new_line(bills.ROUND_OFF, line_paise=difference)] if difference else [])
+    elif intent == "to_credit":
+        if customer_key(draft["customer"]) == customer_key(bills.WALK_IN):
+            raise UserError("Say the customer's name first, like “naam Ramesh hai”, then “udhaar mein daalo”.")
+        kind = "credit"
+    elif intent == "to_cash":
+        kind = "cash_sale"
+    elif intent == "customer":
+        return store_bill(conn, scope, uuid.uuid4().hex, kind, customer, lines)
+    return store_bill(conn, scope, uuid.uuid4().hex, kind, draft["customer"], lines)
+
+
+def save_bill(conn, scope, draft):
+    """Confirm an itemized draft: entry, its lines, and learned prices (BILL-11, BILL-22)."""
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute("INSERT INTO entries (id, scope, kind, customer, customer_key, paise, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", (
+        draft["id"], scope, draft["kind"], draft["customer"], customer_key(draft["customer"]), draft["paise"], now,
+    ))
+    conn.executemany("INSERT INTO entry_items VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
+        (draft["id"], position, line["name"], line["quantity_milli"], line["unit"],
+         line["unit_paise"], line["price_unit"], line["line_paise"])
+        for position, line in enumerate(draft["items"])
+    ])
+    conn.executemany("""
+        INSERT INTO prices VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(scope, item_key) DO UPDATE SET name=excluded.name, unit=excluded.unit,
+            paise=excluded.paise, updated_at=excluded.updated_at
+    """, [
+        (scope, line["key"], line["name"], line["price_unit"], line["unit_paise"], now)
+        for line in draft["items"] if line.get("learn") and line.get("unit_paise")
+    ])
+    conn.execute("DELETE FROM drafts WHERE scope=?", (scope,))
+
+
+def same_person(heard, pending):
+    """Same customer, or a name one or two sounds away (a likely mishearing)."""
+    a, b = customer_key(heard), customer_key(pending)
+    return a == b or (min(len(a), len(b)) >= 4 and difflib.SequenceMatcher(None, a, b).ratio() >= 0.8)
+
+
+def save_rate(conn, scope, draft):
+    conn.execute("""
+        INSERT INTO prices VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(scope, item_key) DO UPDATE SET name=excluded.name, unit=excluded.unit,
+            paise=excluded.paise, updated_at=excluded.updated_at
+    """, (scope, bills.item_key(draft["customer"]), draft["customer"], draft["rate_unit"], draft["paise"],
+          datetime.now(timezone.utc).isoformat()))
+    conn.execute("DELETE FROM drafts WHERE scope=?", (scope,))
+    return {"kind": "rate_saved", "item": draft["customer"], "paise": draft["paise"], "unit": draft["rate_unit"]}
 
 
 def run_command(conn, scope, draft, intent, customer, paise):
+    if draft and draft["correcting"] and intent in {"credit", "payment", "bill"} and same_person(customer, draft["customer"]):
+        # After "nahi", the whole entry said again for the same customer replaces the pending one and is
+        # read back again. A near-identical name counts, so a misheard name (Dhimesh for Bhimesh) is fixed.
+        # A clearly different customer is still refused below, so another customer's entry can't replace it.
+        conn.execute("DELETE FROM drafts WHERE scope=?", (scope,))
+        draft = None
+    if draft and draft.get("items") and intent not in {"cancel", "no"}:
+        if intent == "yes" and not draft["correcting"]:
+            if draft.get("pricing") is not None:
+                raise UserError(f"Tell me the rate of {draft['items'][draft['pricing']]['name']} first, or say cancel.")
+            save_bill(conn, scope, draft)
+            return {"kind": "saved"}
+        if intent == "customer" and customer_key(customer) == customer_key(draft["customer"]):
+            intent = None  # Repeating the same name is not a correction; fall through to the hint below.
+        if intent in BILL_EDITS or intent == "customer":
+            return edit_bill(conn, scope, draft, intent, customer, paise)
+        if draft.get("pricing") is not None:
+            raise UserError(f"A bill is waiting for the rate of {draft['items'][draft['pricing']]['name']}. "
+                            "Say the rate, or say cancel.")
+        raise UserError("A bill is waiting for confirmation. Say yes (haan), change an item, or cancel.")
+    if draft and draft["kind"] == "rate" and intent == "yes" and not draft["correcting"]:
+        return save_rate(conn, scope, draft)
     if draft:
+        if intent == "bill":
+            if not same_person(customer, draft["customer"]):
+                raise UserError(f"I heard {customer}. {draft['customer']} already has a pending entry. "
+                                "Say nahi to change it, or cancel to start over.")
+            raise UserError("An entry is waiting for confirmation. Say yes, nahi to change it, or cancel.")
         if intent in {"credit", "payment"}:
             if customer_key(customer) != customer_key(draft["customer"]):
-                raise UserError(f"I heard {customer}. {draft['customer']} already has a pending entry. Say cancel to start over.")
-            if not draft["correcting"] and (intent, paise) == (draft["kind"], draft["paise"]):
+                raise UserError(f"I heard {customer}. {draft['customer']} already has a pending entry. "
+                                "Say nahi to change it, or cancel to start over.")
+            if (intent, paise) == (draft["kind"], draft["paise"]):
                 return {"kind": "readback"}
-            if not draft["correcting"]:
-                raise UserError("An entry is waiting for confirmation. Confirm or cancel it before starting another.")
+            raise UserError("An entry is waiting for confirmation. Say nahi to change it, or cancel.")
         if intent == "cancel":
             conn.execute("DELETE FROM drafts WHERE scope=?", (scope,))
             return {"kind": "cancelled"}
@@ -119,7 +320,7 @@ def run_command(conn, scope, draft, intent, customer, paise):
             )
             return {"kind": "readback"}
         if intent == "yes" and not draft["correcting"]:
-            conn.execute("INSERT INTO entries VALUES (?, ?, ?, ?, ?, ?, ?)", (
+            conn.execute("INSERT INTO entries (id, scope, kind, customer, customer_key, paise, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", (
                 draft["id"], scope, draft["kind"], draft["customer"], customer_key(draft["customer"]),
                 draft["paise"], datetime.now(timezone.utc).isoformat(),
             ))
@@ -127,12 +328,25 @@ def run_command(conn, scope, draft, intent, customer, paise):
             return {"kind": "saved"}
         raise UserError("Say yes (haan) to confirm, no (nahi) to correct, or cancel." if not draft["correcting"]
                         else "Say the corrected amount or customer name, or say cancel.")
+    if intent == "bill":
+        lines = bills.apply_prices(paise["lines"], catalog(conn, scope))
+        return store_bill(conn, scope, uuid.uuid4().hex, paise["kind"], customer, lines, new=True)
+    if intent == "set_rate":
+        known = catalog(conn, scope).get(bills.item_key(customer))
+        unit = paise["unit"] or (known["unit"] if known else "pc")
+        conn.execute(
+            "INSERT INTO drafts(scope, id, kind, customer, paise, rate_unit) VALUES (?, ?, 'rate', ?, ?, ?)",
+            (scope, uuid.uuid4().hex, known["name"] if known else customer, paise["paise"], unit),
+        )
+        return {"kind": "readback"}
     if intent in {"credit", "payment"}:
         conn.execute(
             "INSERT INTO drafts(scope, id, kind, customer, paise) VALUES (?, ?, ?, ?, ?)",
             (scope, uuid.uuid4().hex, intent, customer, paise),
         )
         return {"kind": "readback"}
+    if intent in {"settle", "balance"} and customer_key(customer) == customer_key(bills.WALK_IN):
+        raise UserError("Walk-in cash sales don't have a balance.")
     if intent == "settle":
         # "Paid in full": the amount comes from the ledger, never from the model.
         due, known = outstanding(conn, scope, customer)
@@ -227,16 +441,20 @@ class Handler(BaseHTTPRequestHandler):
             with database() as conn:
                 draft = get_draft(conn, scope)
                 names = [row["customer"] for row in conn.execute(
-                    "SELECT DISTINCT customer FROM entries WHERE scope=? LIMIT 30", (scope,),
+                    "SELECT DISTINCT customer FROM entries WHERE scope=? AND customer_key != ? LIMIT 30",
+                    (scope, customer_key(bills.WALK_IN)),
+                )]
+                items = [row["name"] for row in conn.execute(
+                    "SELECT name FROM prices WHERE scope=? ORDER BY updated_at DESC LIMIT 60", (scope,),
                 )]
             expected = draft["id"] if draft else None
             if payload.get("draftId") != expected:
                 raise UserError("Your pending entry changed. Review the current ledger and try again.")
             transcript, language = VOICE.transcribe(payload.get("audio"))
-            intent, customer, paise = COMMAND_INTERPRETER.interpret(transcript, draft, names)
+            intent, customer, paise = COMMAND_INTERPRETER.interpret(transcript, draft, names, items)
 
             with database() as conn:
-                conn.execute("BEGIN IMMEDIATE")
+                conn.lock(scope)
                 if get_draft(conn, scope) != draft:
                     raise UserError("Your pending entry changed. Review the current ledger and try again.")
                 result = run_command(conn, scope, draft, intent, customer, paise)
@@ -253,8 +471,10 @@ if __name__ == "__main__":
     try:
         VOICE.speech.start()
         initialize()
-        LOGGER.info("SraVaani-1.0 and Indic Parler-TTS are ready")
-        ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "8080"))), Handler).serve_forever()
+        LOGGER.info("SraVaani-1.0 and Indic Parler-TTS are ready" if VOICE.speech.tts_enabled else
+                    "SraVaani-1.0 is ready. Local TTS is off; the browser speaks replies.")
+        host = os.getenv("HOST", "127.0.0.1")
+        ThreadingHTTPServer((host, int(os.getenv("PORT", "8080"))), Handler).serve_forever()
     except UserError as exc:
         raise SystemExit(str(exc)) from exc
     finally:

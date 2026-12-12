@@ -2,6 +2,7 @@ import base64
 import binascii
 import contextlib
 import json
+import os
 import select
 import subprocess
 import sys
@@ -83,11 +84,15 @@ class SpeechStack:
     def __init__(self):
         self.stt = SpeechWorker("stt", "SraVaani-1.0")
         self.tts = SpeechWorker("tts", "Indic Parler-TTS")
+        # LOCAL_TTS=off skips loading Parler (several GB, slower than real time on CPU).
+        # The browser then speaks replies with its own voice.
+        self.tts_enabled = os.getenv("LOCAL_TTS", "on").strip().casefold() not in {"off", "0", "false", "no"}
 
     def start(self):
         try:
             self.stt.start()
-            self.tts.start()
+            if self.tts_enabled:
+                self.tts.start()
         except UserError:
             self.close()
             raise
@@ -100,6 +105,8 @@ class SpeechStack:
             raise UserError("The speech model could not read the recording.") from exc
 
     def synthesize(self, text, language):
+        if not self.tts_enabled:
+            raise UserError("Local speaker audio is turned off.")
         try:
             result = self.tts.request(text=text, language=language)
             return base64.b64decode(result["audio"], validate=True)

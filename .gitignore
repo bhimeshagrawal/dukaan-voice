@@ -10,3 +10,4 @@ compose.override.yaml
 
 # Browser automation logs
 .playwright-mcp/
+.venv/

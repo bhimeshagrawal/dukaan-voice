@@ -12,6 +12,26 @@ export function balanceText(paise) {
   return "Paid up";
 }
 
+const unitLabels = { kg: "kg", g: "g", l: "l", ml: "ml", pc: "pc", dozen: "dozen" };
+
+export function unitLabel(unit) {
+  return unitLabels[unit] ?? unit;
+}
+
+export function quantityText(line) {
+  return line.quantity == null ? "" : `${Number(line.quantity.toFixed(3))} ${unitLabel(line.unit)}`;
+}
+
+export function rateText(line) {
+  return line.unitPaise == null ? "" : `${money(line.unitPaise)}/${unitLabel(line.priceUnit)}`;
+}
+
+export function lineDetail(line) {
+  return [quantityText(line), rateText(line)].filter(Boolean).join(" × ");
+}
+
+export const kindLabels = { credit: "Credit sale", payment: "Payment received", cash_sale: "Cash sale" };
+
 export function formatEntryTime(timestamp) {
   return time.format(new Date(timestamp));
 }

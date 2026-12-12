@@ -1,20 +1,40 @@
 import { useLayoutEffect, useRef } from "react";
+import { lineDetail, money } from "../ledger/format.js";
 import { connectLedger, toggleConversation } from "../ledger/ledgerStore.js";
 import Microphone from "./Microphone.jsx";
 
 const phaseMessages = {
   loading: "Connecting to your ledger…",
   opening: "Opening the microphone…",
-  recording: "Listening… speak, then pause",
+  recording: "Listening… tap again when you're done",
   preparing: "Preparing your recording…",
   processing: "Processing your voice command…",
   speaking: "Speaking… wait for your turn",
 };
 
-function CommandResponse({ result, error = false }) {
+// Itemized read-back (BILL-14). The line asking for a rate is highlighted.
+function BillTable({ draft }) {
+  return (
+    <table className="bill">
+      <tbody>
+        {draft.items.map((line, index) => (
+          <tr key={`${line.name}-${index}`} className={draft.pricing === index ? "asking" : undefined}>
+            <th scope="row">{line.name}</th>
+            <td>{lineDetail(line)}</td>
+            <td>{line.paise == null ? "Rate?" : money(line.paise)}</td>
+          </tr>
+        ))}
+      </tbody>
+      <tfoot><tr><th scope="row" colSpan="2">Total</th><td>{money(draft.paise)}</td></tr></tfoot>
+    </table>
+  );
+}
+
+function CommandResponse({ result, error = false, draft = null }) {
   return (
     <div className="response" role={error ? "alert" : "status"} data-kind={result?.kind} hidden={!result}>
       <strong>{result?.message}</strong>
+      {!error && result?.kind === "draft" && draft?.items ? <BillTable draft={draft} /> : null}
       {result?.transcript ? <span>Heard “{result.transcript}”</span> : null}
     </div>
   );
@@ -26,7 +46,8 @@ export default function VoiceCommand({ state, visible, busy }) {
   const panel = useRef(null);
   const restoreFocus = useRef(false);
   const instruction = phaseMessages[phase] ?? (speakerWarning ||
-    (draft ? "Reply to the pending entry, then pause." : "Speak in Hindi, Hinglish, or English, then pause."));
+    (draft?.pricingItem ? `Tap and say the rate of ${draft.pricingItem}.` :
+      draft ? "Tap and reply to the pending entry." : "Tap the mic and speak in Hindi, Hinglish, or English."));
 
   useLayoutEffect(() => {
     if (!restoreFocus.current || (busy && !offline)) return;
@@ -43,12 +64,12 @@ export default function VoiceCommand({ state, visible, busy }) {
     <section className="panel command" aria-labelledby="voice-heading" ref={panel}>
       <h2 id="voice-heading">Voice command</h2>
       <div className="command-controls">
-        {visible ? <Microphone active={conversationActive} busy={busy} hasDraft={Boolean(draft)} onToggle={toggleConversation} /> : null}
+        {visible ? <Microphone active={conversationActive} recording={phase === "recording"} busy={busy} hasDraft={Boolean(draft)} onToggle={toggleConversation} /> : null}
         <p id="instruction" className="instruction" role="status"
           hidden={offline}>
           {instruction}
         </p>
-        <CommandResponse result={response} />
+        <CommandResponse result={response} draft={draft} />
         <CommandResponse result={commandError} error />
         {offline ? <button id="retry" className="action primary" type="button" onClick={retry}>Retry connection</button> : null}
       </div>

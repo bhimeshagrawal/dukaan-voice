@@ -9,6 +9,9 @@ from backend.errors import UserError
 
 class InterpretationTests(unittest.TestCase):
     def setUp(self):
+        local = patch.object(commands.local_rules, "interpret_locally", return_value=None)
+        local.start()
+        self.addCleanup(local.stop)
         self.model = Mock()
         self.interpreter = commands.CommandInterpreter(self.model)
         self.draft = {"correcting": 0}
@@ -28,7 +31,7 @@ class InterpretationTests(unittest.TestCase):
         self.model.extract.assert_called_once()
         messages, schema = self.model.extract.call_args.args
         self.assertEqual(json.loads(messages[1]["content"]), {
-            "transcript": transcript,
+            "transcript": transcript, "known_items": [],
         })
         self.assertIn("credit", schema["properties"]["intent"]["enum"])
         self.assertNotIn("yes", schema["properties"]["intent"]["enum"])
@@ -117,6 +120,12 @@ class InterpretationTests(unittest.TestCase):
 
 
 class OllamaCommandTests(unittest.TestCase):
+    # These tests cover the command model, so the instant local rules are off.
+    def setUp(self):
+        local = patch.object(commands.local_rules, "interpret_locally", return_value=None)
+        local.start()
+        self.addCleanup(local.stop)
+
     def test_model_receives_schema(self):
         reply = {"done": True, "done_reason": "stop", "message": {
             "content": '{"intent":"payment","customer_text":"सीमा","customer":"Seema","rupees":"875"}',
@@ -126,5 +135,5 @@ class OllamaCommandTests(unittest.TestCase):
             result = interpreter.interpret("आज सीमा ने आठ सौ पचहत्तर रुपये जमा किए।", None)
         self.assertEqual(result, ("payment", "Seema", 87500))
         self.assertEqual(json.loads(request.call_args.args[0].data)["format"]["required"], [
-            "intent", "customer_text", "customer", "rupees",
+            "intent", "customer_text", "customer", "rupees", "items", "item_text", "item", "quantity", "unit",
         ])

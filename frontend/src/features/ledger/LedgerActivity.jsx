@@ -1,4 +1,4 @@
-import { balanceText, formatEntryTime, money } from "./format.js";
+import { balanceText, formatEntryTime, kindLabels, lineDetail, money, unitLabel } from "./format.js";
 
 function EmptyLedger() {
   return (
@@ -15,7 +15,19 @@ function EmptyLedger() {
   );
 }
 
-export default function LedgerActivity({ balances, entries, visible, offline }) {
+function EntryItems({ items }) {
+  if (!items?.length) return null;
+  return (
+    <details>
+      <summary>Show items</summary>
+      <ul className="entry-lines">
+        {items.map((line, index) => <li key={index}>{line.name} {lineDetail(line)} · {money(line.paise)}</li>)}
+      </ul>
+    </details>
+  );
+}
+
+export default function LedgerActivity({ balances, entries, prices = [], visible, offline }) {
   return (
     <section className="panel ledger" aria-labelledby="ledger-heading">
       <h2 id="ledger-heading">Ledger activity</h2>
@@ -41,20 +53,31 @@ export default function LedgerActivity({ balances, entries, visible, offline }) 
           <h3>Recent entries</h3>
           <ul id="entries" aria-label="Confirmed ledger entries">
             {entries.map((entry) => {
-              const credit = entry.kind === "credit";
+              const items = entry.items ?? [];
+              const count = items.filter((line) => line.name !== "Round-off").length;
+              const cash = entry.kind === "cash_sale";
               return (
                 <li key={entry.id}>
                   <div>
                     <strong>{entry.customer}</strong>
-                    <small>{credit ? "Credit sale" : "Payment received"} · {formatEntryTime(entry.created_at)}
-                      {" · Balance: "}{balanceText(entry.balance)}</small>
+                    <small>{kindLabels[entry.kind] ?? entry.kind}{count ? ` · ${count} item${count === 1 ? "" : "s"}` : ""} · {formatEntryTime(entry.created_at)}
+                      {cash ? "" : ` · Balance: ${balanceText(entry.balance)}`}</small>
+                    <EntryItems items={items} />
                   </div>
-                  <strong className="entry-amount">{credit ? "+" : "−"}{money(entry.paise)}</strong>
+                  <strong className="entry-amount">{{ credit: "+", payment: "−" }[entry.kind] ?? ""}{money(entry.paise)}</strong>
                 </li>
               );
             })}
           </ul>
         </div>
+      ) : null}
+      {visible && prices.length > 0 ? (
+        <details className="ledger-group rates">
+          <summary>Rates ({prices.length})</summary>
+          <ul aria-label="Item rates">
+            {prices.map((price) => <li key={price.name}><span>{price.name}</span><span>{money(price.paise)}/{unitLabel(price.unit)}</span></li>)}
+          </ul>
+        </details>
       ) : null}
     </section>
   );

@@ -58,31 +58,40 @@ export function recordTurn({ stream, analyser, stop: { signal } }, { onRecording
 
   recorder.ondataavailable = ({ data }) => { if (data.size) chunks.push(data); };
   recorder.onerror = () => { recordingError = true; };
+  let silent = false;
   recorder.onstop = () => {
     clearTimers();
     signal.removeEventListener("abort", clearTimers);
-    if (signal.aborted) return;
+    if (signal.aborted || silent) return;
     track.enabled = false;
     const blob = recordingError || !chunks.length ? null : new Blob(chunks, { type: recorder.mimeType });
     void onComplete(blob);
   };
 
   recorder.start();
+  // Tap to finish: the shopkeeper ends the turn, so pauses mid-sentence never cut the order short.
+  // Speech is still detected so an empty recording can be reported instead of sent.
   const timer = setInterval(() => {
     analyser.getFloatTimeDomainData(samples);
     const rms = Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length);
-    const now = performance.now();
     if (rms >= 0.015) {
       speechFrames += 1;
-      lastSpeech = now;
+      lastSpeech = performance.now();
     }
-    if (speechFrames >= 3 && now - lastSpeech >= 850) finishTurn();
-    else if (speechFrames < 3 && now - startedAt >= 12_000) onSilence();
   }, 50);
-  const limit = setTimeout(() => {
-    if (speechFrames >= 3) finishTurn();
-    else onSilence();
-  }, 30_000);
+  const limit = setTimeout(finishTurn, 30_000);  // Recordings are capped at 30 seconds.
   signal.addEventListener("abort", clearTimers, { once: true });
   onRecording();
+  return {
+    finish() {
+      if (speechFrames < 3) {
+        silent = true;
+        clearTimers();
+        if (recorder.state === "recording") recorder.stop();
+        onSilence();
+        return;
+      }
+      finishTurn();
+    },
+  };
 }

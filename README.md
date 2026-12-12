@@ -15,3 +15,46 @@ SraVaani-1.0 handles speech recognition, Indic Parler-TTS speaks the replies, an
 ## Spoken numbers
 
 Keep number normalization immediately before TTS tokenization. Spell out amounts, dates, percentages, and decimal digits in the reply language so the speech model receives the words to pronounce. Slash-separated dates use day-month-year. The ledger stores amounts as integer paise, and the UI formats amounts for display.
+
+## Itemized bills and the rate chart
+
+Speak a whole order, for example "Ramesh 2 kilo chawal, 1 kilo arhar dal aur 2 packet doodh le gaya". The command model lists the items it heard. The server prices them from the shop's rate chart, converts units (g → kg, dozen → pieces) and computes every total in [backend/bills.py](backend/bills.py). Any quantity or rate the model returns that wasn't spoken is refused.
+
+- **New item:** the app asks "Sabun: what is the rate?" and remembers the answer once the bill is confirmed.
+- **Set a rate directly:** "Chawal ka rate 65 rupaye kilo", confirmed with a spoken yes.
+- **Edit before confirming:** "dal do kilo", "chawal 65 ka", "Parle-G hatao", "aur 1 sabun", or round off with "320 kar do".
+- **Cash sales:** "…cash mein" records the sale without changing any balance.
+
+See [specs/](specs/) for the full requirements.
+
+## Run the tests
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install indic-numtowords==1.1.0
+.venv/bin/python -m unittest discover -s backend/tests -t .
+```
+
+The tests mock the speech and command models, so they run without Docker, Ollama or a Hugging Face token.
+
+## Database
+
+The ledger is stored in **PostgreSQL**.
+
+- **Docker Compose** starts a `postgres` service for you. Set `POSTGRES_PASSWORD` in `.env` first (letters, digits, `-` and `_`); Compose refuses to start without it. The database publishes no port, so only the app can reach it.
+- **Without Docker**, point the app at any Postgres with `DATABASE_URL`, for example a local Homebrew install:
+  ```sh
+  brew install postgresql@17 && brew services start postgresql@17
+  createuser --pwprompt dukaanvoice && createdb -O dukaanvoice dukaanvoice
+  # .env
+  DATABASE_URL=postgresql://dukaanvoice:<password>@127.0.0.1:5432/dukaanvoice
+  ```
+- With no `DATABASE_URL`, the app falls back to a SQLite file (`DB_PATH`) so it still starts with zero setup.
+
+Tables are created and upgraded automatically on start. To run the tests on Postgres as well:
+
+```sh
+TEST_DATABASE_URL=postgresql://dukaanvoice:<password>@127.0.0.1:5432/dukaanvoice \
+  .venv/bin/python -m unittest discover -s backend/tests -t .
+```
+
+The app listens on `127.0.0.1` by default. Set `HOST` only inside a container whose port is published to localhost, as `compose.yaml` does.

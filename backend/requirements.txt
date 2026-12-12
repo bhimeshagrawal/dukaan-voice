@@ -1,3 +1,5 @@
 parler-tts @ git+https://github.com/huggingface/parler-tts.git@d108732cd57788ec86bc857d99a6cabd66663d68
 indic-numtowords==1.1.0
 soundfile==0.13.1
+sentencepiece==0.2.0  # 0.2.1+ needs protobuf 5, but descript-audiotools keeps protobuf 4
+psycopg[binary]==3.2.13
