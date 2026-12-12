@@ -1,0 +1,29 @@
+Problem Statement:
+
+Describe a voice-first product idea for people in India. Say who has the problem, where and how often it hurts, and why speaking is the main way people would use your product.
+
+What your idea should cover
+The problem. One specific problem people in India face, for example paying an electricity bill or booking a clinic visit.
+Who has it, where and how often. The people who face it, the setting, and how often it hurts.
+The voice-first product. What people say to it and what it does, step by step.
+Why voice comes first. Why speaking is the main way people would use it, not a feature added on top.
+How the quality check works
+An AI check reads your idea when you submit. If it passes, Activity 1 is complete and Activity 2 unlocks on 13 Nov.
+It checks that this is a real, specific idea, not empty, a joke, gibberish or a copy of the question.
+It looks most at whether voice is essential to using your product, then at how specific the problem is.
+Between 50 and 500 words.
+
+
+Response:
+
+Small shopkeepers across India manage their businesses through a constant stream of conversations. Customers ask about products, place or change orders, check availability, make payments, and request deliveries. The shopkeeper must keep track of these details while serving several people at once, handling stock, and running the day-to-day business. When information is missed or forgotten, it can lead to incorrect orders, wasted time, payment errors, and dissatisfied customers.
+
+These tasks happen throughout the day, often in local languages and informal speech. Shopkeepers may rely on memory, paper notes, or ledgers, but details can be forgotten, notes misplaced, and information difficult to find later. The challenge is broader than maintaining a credit balance: essential business information is exchanged verbally, while organizing and retrieving it can take time and attention the shopkeeper cannot spare.
+
+The product is a voice-first assistant that helps shopkeepers capture, retrieve, and act on everyday business information. They can speak naturally to record a transaction, update an order, note a payment, or ask a question about their business. Whisper transcribes the spoken input, and the assistant interprets the relevant details and stores them in an organized record. When information is needed, the assistant retrieves it and responds aloud, using text-to-speech for spoken answers. Shopkeepers can use supported local languages, making the experience accessible beyond English-speaking users.
+
+For example, imagine the shopkeeper is busy serving customers when Ramesh, a regular, picks up two bags of rice on credit and leaves. The shopkeeper quickly tells the assistant, “Ramesh took two bags of rice on credit for ₹5,000,” and the assistant records it. When Ramesh returns later to settle up, the shopkeeper can ask, “How much does Ramesh owe me?” The assistant retrieves the relevant purchases, accounts for any payments already made, and gives the outstanding amount immediately. The shopkeeper can collect the payment, record it by voice, and continue serving customers without searching through a ledger or calculating the balance by hand. This is one example of the assistant’s value, not its only purpose.
+
+Voice is essential because it fits the realities of a busy shop. The shopkeeper’s hands may be occupied, customers may be waiting, and opening an app, finding the right screen, and typing can slow down service. Speaking a quick update or question allows business information to be captured and accessed without interrupting the workflow.
+
+The assistant turns everyday conversations into organized, accessible business information—so shopkeepers can spend less time remembering, writing, and searching, and more time running their shops.

@@ -5,6 +5,8 @@ __pycache__/
 data/
 .DS_Store
 compose.override.yaml
+/frontend/node_modules/
+/frontend/dist/
 
 # Browser automation logs
 .playwright-mcp/

@@ -1,0 +1,130 @@
+import io
+import json
+import unittest
+from unittest.mock import Mock, patch
+
+from backend import commands
+from backend.errors import UserError
+
+
+class InterpretationTests(unittest.TestCase):
+    def setUp(self):
+        self.model = Mock()
+        self.interpreter = commands.CommandInterpreter(self.model)
+        self.draft = {"correcting": 0}
+
+    def parse(self, transcript, intent, customer=None, rupees=None, draft=None, names=(), customer_text=None):
+        self.model.extract.return_value = json.dumps({
+            "intent": intent, "customer_text": customer_text or customer, "customer": customer, "rupees": rupees,
+        })
+        return self.interpreter.interpret(transcript, draft, names)
+
+    def test_only_transcript_passes_to_model_as_data(self):
+        transcript = "रमेश 500 का सामान ले गया।"
+        self.assertEqual(
+            self.parse(transcript, "credit", "ramesh", "500", names=["Ramesh"], customer_text="रमेश"),
+            ("credit", "Ramesh", 50000),
+        )
+        self.model.extract.assert_called_once()
+        messages, schema = self.model.extract.call_args.args
+        self.assertEqual(json.loads(messages[1]["content"]), {
+            "transcript": transcript,
+        })
+        self.assertIn("credit", schema["properties"]["intent"]["enum"])
+        self.assertNotIn("yes", schema["properties"]["intent"]["enum"])
+
+    def test_amount_is_converted_exactly(self):
+        self.assertEqual(
+            self.parse("आज सीमा ने 875 रुपये 50 पैसे जमा किए।", "payment", "Seema", "875.50", customer_text="सीमा"),
+            ("payment", "Seema", 87550),
+        )
+
+    def test_amount_must_be_positive_bounded_decimal_rupees(self):
+        for amount in (None, 500, True, "0", "-10", "1e3", "1.001", "100000000.01"):
+            with self.subTest(amount=amount), self.assertRaisesRegex(UserError, "rupee amount"):
+                self.parse("Ramesh paid me", "payment", "Ramesh", amount)
+
+    def test_name_required_for_balance(self):
+        with self.assertRaisesRegex(UserError, "customer name"):
+            self.parse("Kitna baaki hai?", "balance")
+
+    def test_settle_uses_ledger_amount(self):
+        self.assertEqual(
+            self.parse("Anurag ne pura hisaab clear kar diya", "settle", "Anurag"),
+            ("settle", "Anurag", None),
+        )
+        with self.assertRaises(UserError):
+            self.parse("Anurag ne pura ₹2000 clear kar diya", "settle", "Anurag", "2000")
+
+    def test_standalone_replies_skip_the_model(self):
+        replies = [
+            ("जी हाँ।", "yes"), ("  THEEK   HAI! ", "yes"), ("હા", "yes"),
+            ("नहीं।", "no"), ("Cancel.", "cancel"), ("रद्द करो।", "cancel"),
+        ]
+        for transcript, intent in replies:
+            with self.subTest(transcript=transcript):
+                self.assertEqual(self.interpreter.interpret(transcript, self.draft), (intent, None, None))
+        self.model.extract.assert_not_called()
+
+    def test_reply_with_details_goes_to_model(self):
+        self.assertEqual(
+            self.parse("नहीं, ढाई सौ रुपये", "amount", rupees="250", draft=self.draft), ("amount", None, 25000),
+        )
+        self.model.extract.assert_called_once()
+
+    def test_disallows_confirmation_after_rejection(self):
+        with self.assertRaisesRegex(UserError, "corrected amount"):
+            self.parse("yes", "yes", draft={"correcting": 1})
+        self.assertEqual(
+            self.interpreter.interpret("cancel", {"correcting": 1}), ("cancel", None, None),
+        )
+        self.model.extract.assert_not_called()
+
+    def test_extracts_full_transaction_while_waiting_for_confirmation(self):
+        self.assertEqual(
+            self.parse("अनुराग को पाँच हजार रुपये दिए", "credit", "Anurag", "5000", draft=self.draft, customer_text="अनुराग"),
+            ("credit", "Anurag", 500000),
+        )
+
+    def test_does_not_treat_transaction_fields_as_confirmation(self):
+        self.assertEqual(
+            self.parse("अनुराग को पाँच हजार रुपये दिए", "yes", "Anurag", "5000", draft=self.draft),
+            ("unknown", None, None),
+        )
+
+    def test_spoken_latin_name_wins_over_a_model_substitution(self):
+        self.assertEqual(
+            self.parse("Tarun gave me 5000", "payment", "Anurag", "5000", names=["Anurag"], customer_text="Tarun"),
+            ("payment", "Tarun", 500000),
+        )
+
+    def test_rejects_absent_or_partial_customer_name(self):
+        for name in ("Anurag", "Arun"):
+            with self.subTest(name=name), self.assertRaisesRegex(UserError, "verify the customer name"):
+                self.parse("Tarun gave me 5000", "payment", name, "5000", names=["Anurag"])
+
+    def test_complete_payment_stays_a_transaction_during_correction(self):
+        self.assertEqual(
+            self.parse("Tarun gave me 5000", "payment", "Tarun", "5000", draft={"correcting": 1}),
+            ("payment", "Tarun", 500000),
+        )
+
+    def test_rejects_invalid_model_responses(self):
+        for output in ("invalid JSON", "null", "[]", '{"intent":"unknown"}'):
+            with self.subTest(output=output), self.assertRaises(UserError):
+                self.model.extract.return_value = output
+                self.interpreter.interpret("test", None)
+
+
+class OllamaCommandTests(unittest.TestCase):
+    def test_model_receives_schema(self):
+        reply = {"done": True, "done_reason": "stop", "message": {
+            "content": '{"intent":"payment","customer_text":"सीमा","customer":"Seema","rupees":"875"}',
+        }}
+        interpreter = commands.CommandInterpreter(commands.OllamaCommandModel())
+        with patch.object(commands.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(reply).encode())) as request:
+            result = interpreter.interpret("आज सीमा ने आठ सौ पचहत्तर रुपये जमा किए।", None)
+        self.assertEqual(result, ("payment", "Seema", 87500))
+        self.assertEqual(json.loads(request.call_args.args[0].data)["format"]["required"], [
+            "intent", "customer_text", "customer", "rupees",
+        ])

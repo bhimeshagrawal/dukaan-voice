@@ -1,0 +1,76 @@
+Problem Statement: 
+
+Write the prompt you would give an AI app builder to create a working prototype of your idea: the users, the voice flow step by step, what it says back, and how it handles noise, accents and mixed languages.
+
+What your prompt should cover
+Your users. Who they are, and the languages and accents they speak in.
+The voice flow, step by step. What people say at each step, and what the product says or shows back.
+When things go wrong. Noise, accents, mixed languages and misheard input, and what the product does in each case.
+Enough detail to build. Specific enough that two builders would produce nearly the same prototype.
+How your submission is evaluated
+An AI check reads your prompt when you submit. If it passes, Activity 2 is complete and Activity 3 unlocks on 20 Nov.
+It checks that this is a real prompt someone could give an AI app builder.
+Scoring weighs the voice flow most, then how you handle things going wrong and how buildable it is.
+Up to 50 points toward your Round 1 total.
+Between 80 and 800 words.
+
+
+Response:
+
+Build "DukaanVoice" a voice-first business memory for small Indian shopkeepers.
+
+USERS
+
+Small shopkeepers (kirana/general stores) in India, aged 25–60, serving several customers at once with their hands occupied. They speak Hindi, Tamil, Telugu, or Indian English, often code-switching within sentences. For example: "Ramesh ko do bag rice diya, five thousand ka, credit pe." They won't navigate menus; they will press one button and speak. Secondary use: reviewing the day's records on a simple list screen.
+
+ARCHITECTURE
+
+Build a mobile-first web app. Speech-to-text MUST use Wispr (integrate the Wispr Flow API; do not substitute another STT provider). Set the user's language preference during onboarding and configure Wispr using its documented language and contextual inputs. Pass relevant language codes and customer/product names through the API's dictionary_context. Explicitly test code-switched Hindi-English business phrases; do not assume the consumer app's Hinglish setting is automatically available as an API parameter.
+
+Wispr's transcript is a candidate, not the authoritative record. Claude (Sonnet) classifies intent and extracts fields without silently altering customer names, quantities, or monetary amounts. Records live in a database (customers, transactions, notes). Replies are spoken through multilingual TTS (Google Cloud TTS) in the shopkeeper's preferred language and displayed as text. If offline, queue audio locally and process it when connectivity returns. Offline financial entries remain unconfirmed drafts until explicitly confirmed.
+
+SUPPORTED INTENTS (EXACTLY FIVE)
+
+1. Record credit sale.
+2. Record payment received.
+3. Query a customer's balance.
+4. Note an order/reminder.
+5. Anything else: save as a free-form note after recognizing clear speech.
+
+Extract customer name, items, quantity, amount in ₹, due date if spoken, and intent.
+
+VOICE FLOW, STEP BY STEP
+
+1. Onboarding: App asks aloud, "Which language do you prefer — Hindi, Hinglish, Tamil, Telugu, or English?" Shopkeeper taps or says it. Shop name is captured the same way.
+
+2. Home screen: One large microphone button and a live list of today's entries. Tap once to start recording and tap again to stop. No hold gesture.
+
+3. Capture: Shopkeeper says, "Ramesh took two bags of rice on credit for ₹5,000." Wispr transcribes; Claude extracts {intent: credit_sale, customer: Ramesh, item: rice, quantity: 2 bags, amount: 5000}.
+
+4. Confirm-back: Mandatory for every financial entry. App speaks and displays: "Likh liya: Ramesh — 2 bags rice — ₹5,000 udhaar. Sahi hai?" "Haan/yes" saves the transaction. "Nahi/no" prompts "Kya galat hai?" and captures only the corrected field (for example, "teen bags" changes quantity to 3). Silence for 5 seconds saves an unconfirmed draft, marked yellow in the list. It does not affect balances or financial reports until explicitly confirmed.
+
+5. Query: "Ramesh ka kitna baaki hai?" The app calculates confirmed credit transactions minus confirmed payments directly from the database, never from the LLM's memory. It replies: "Ramesh ka baaki ₹5,000 hai — 26 November, 2 bags rice."
+
+6. Payment: "Ramesh ne teen hazaar diye." The app confirms the payment, updates the balance, and the next query answers: "₹2,000 baaki."
+
+7. Reminder: "Kal Sharma ji ke liye 5 kilo atta mangwana hai." App confirms: "Yaad rakhoonga: kal, Sharma ji, 5 kilo atta." It appears at the top of tomorrow's list, and pending reminders are spoken the first time the app is opened that day.
+
+8. Review screen: Every entry shows its structured record, Wispr transcript, and original audio clip, which can be replayed, edited, or deleted.
+
+WHEN THINGS GO WRONG
+
+Noise/garbled audio: If Wispr returns an empty or unusable transcript, say: "Samajh nahi aaya, phir se boliye" ("I didn't catch that, please repeat"). Never guess a money amount. After two consecutive failures, show the available transcript as text with a tap-to-edit option.
+
+Accents and mixed languages: Use the user's language preferences and Wispr's documented language and dictionary context. Test with real code-switched business phrases like the Ramesh example. Claude must handle Hinglish/Tanglish, Devanagari or Latin script, and spoken numbers in either language ("paanch hazaar" = 5000). Normalize amounts to digits before saving.
+
+Ambiguous customer: If there are two Rameshes, ask: "Kaun sa Ramesh — Ramesh Kirana wala ya naya?" For an unknown name, ask: "Naya customer Ramesh add karoon?"
+
+Misheard amounts: Always read back amounts, including ₹500 versus ₹5,000, before saving. A correction must replace only the disputed field. Retain the original audio for replay.
+
+Clear speech with no matching intent: Save the recognized transcript as a free-form note rather than asking the shopkeeper to repeat. If Claude cannot distinguish between two intents, such as payment versus credit sale, ask: "Ramesh ne diye ya liye?"
+
+ACCEPTANCE CHECKLIST
+
+The prototype is complete when one-tap recording, Wispr STT, all five intents, spoken and visual confirmation for financial entries, voice corrections, database-based balance calculations, audio and transcript storage, unconfirmed draft recovery, offline queue-and-sync, and end-to-end Hindi and English code-switching all work.
+
+Deliver exactly one microphone button, one list, and one confirmation loop. Keep everything else minimal.

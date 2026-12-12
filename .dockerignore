@@ -1,4 +1,14 @@
 *
-!app.py
-!public/
-!public/**
+!backend/
+!backend/app.py
+!backend/commands.py
+!backend/errors.py
+!backend/speech_stacks.py
+!backend/speech_worker.py
+!backend/speech_text.py
+!backend/voice.py
+!backend/requirements.txt
+!frontend/
+!frontend/**
+frontend/node_modules/
+frontend/dist/

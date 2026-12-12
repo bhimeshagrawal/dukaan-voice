@@ -1,0 +1,37 @@
+Problem statement:
+
+Describe the impact if your idea worked: who benefits and roughly how many, what changes for them, how you'd know it worked, and the main risk.
+
+What your answer should cover
+Who benefits. The people whose day changes, and roughly how many.
+What changes. What changes for them compared with how they manage today.
+How you'd know it worked. A measurable signal, ideally with a target.
+The main risk. The biggest risk or limit, stated honestly.
+How your submission is evaluated
+An AI check reads your answer when you submit. If it passes, Round 1 is complete.
+It checks that this is a real description of your idea's impact.
+Scoring weighs who benefits and what changes most, then how you'd measure it, then the main risk.
+Up to 25 points toward your Round 1 total.
+Between 50 and 500 words.
+
+
+Response:
+
+DukaanVoice primarily benefits small, owner-operated kirana and general stores across India, particularly shopkeepers who manage customers, orders, payments, and inventory without dedicated administrative support. Their employees also benefit from simpler record-keeping, while customers benefit from faster service and fewer misunderstandings.
+
+We would initially target a pilot of 50–100 neighborhood shops, directly benefiting 50–100 shopkeepers and their staff, while indirectly improving the experience of the many customers these shops serve daily. If successful, the solution could scale to a much larger population of small retailers across India.
+
+Today, shopkeepers often depend on memory, handwritten notes, and physical ledgers to manage everyday business information. They must remember transactions, find old records, calculate outstanding balances, and keep track of orders while simultaneously serving customers. This takes time, increases the possibility of errors, and places a constant mental burden on the shopkeeper.
+
+DukaanVoice changes this by making everyday business information accessible through conversation. Shopkeepers can record transactions, update payments, note orders, and retrieve information simply by speaking. Instead of interrupting service to search through a ledger or calculate what a customer owes, they can ask the assistant and get an immediate answer. This reduces dependence on memory, saves time, improves record accuracy, and allows shopkeepers to focus more on customers and running their businesses.
+
+We would evaluate success through a 4–6 week pilot with the following targets:
+
+- Adoption: At least 70% of participating shopkeepers actively use the assistant on four or more days per week during the final two weeks.
+- Usage: At least 80% of eligible transactions in sampled observation periods are recorded through voice.
+- Time saved: Reduce the median time required to retrieve customer or transaction information by at least 50%, compared with each shop's first-week baseline.
+- Accuracy: Achieve at least 95% accuracy in confirmed financial records, verified against the shopkeeper's intended transaction details. We would separately track initial transcription errors and corrections to understand how often the assistant needs intervention.
+
+The biggest risk is unreliable speech recognition in noisy shops, particularly with regional accents and mixed-language speech. Incorrect customer names or amounts could lead to financial disputes. More importantly, repeated corrections could cause shopkeepers to lose trust and abandon the product. We would mitigate this through contextual vocabulary, visible transcripts, mandatory read-back confirmation, and ensuring unconfirmed entries never affect balances.
+
+Ultimately, success means making reliable business record-keeping as simple as having a conversation.

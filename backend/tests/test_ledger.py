@@ -1,10 +1,9 @@
-import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import app
+from backend import app
 
 SCOPE = "live:" + "0" * 32
 
@@ -27,6 +26,35 @@ class LedgerBalanceTests(unittest.TestCase):
     def save(self, intent, customer, paise=None):
         self.command(intent, customer, paise)
         return self.command("yes")[1]
+
+    def test_repeating_transaction_reads_back_the_existing_draft(self):
+        _, original = self.command("credit", "Anurag", 500000)
+        result, repeated = self.command("credit", "anurag", 500000)
+        self.assertEqual(result, {"kind": "readback"})
+        self.assertEqual(repeated, original)
+
+    def test_different_transaction_leaves_the_pending_draft_intact(self):
+        _, original = self.command("credit", "Anurag", 500000)
+        with self.assertRaisesRegex(app.UserError, "waiting for confirmation"):
+            self.command("payment", "Anurag", 500000)
+        with app.database() as conn:
+            self.assertEqual(app.snapshot(conn, SCOPE), original)
+
+    def test_payment_for_tarun_leaves_anurags_draft_and_balance_alone(self):
+        self.save("credit", "Anurag", 100000)
+        self.command("credit", "Anurag", 500000)
+        self.command("no")
+        with self.assertRaisesRegex(app.UserError, "I heard Tarun. Anurag"):
+            self.command("payment", "Tarun", 500000)
+        with app.database() as conn:
+            ledger = app.snapshot(conn, SCOPE)
+        self.assertEqual(ledger["draft"]["customer"], "Anurag")
+        self.assertEqual(ledger["draft"]["paise"], 500000)
+        self.assertEqual(ledger["balances"][0]["paise"], 100000)
+        self.command("cancel")
+        ledger = self.save("payment", "Tarun", 500000)
+        self.assertEqual({row["customer"]: row["paise"] for row in ledger["balances"]},
+                         {"Anurag": 100000, "Tarun": -500000})
 
     def test_payment_reduces_balance_to_zero(self):
         self.save("credit", "Anurag", 500000)
@@ -60,22 +88,6 @@ class LedgerBalanceTests(unittest.TestCase):
     def test_paid_in_full_for_unknown_customer_is_refused(self):
         with self.assertRaisesRegex(app.UserError, "No confirmed entries"):
             self.command("settle", "Suresh")
-
-
-class SettleInterpretTests(unittest.TestCase):
-    def reply(self, intent):
-        content = json.dumps({"intent": intent, "customer": "Anurag", "paise": None})
-        return {"choices": [{"finish_reason": "stop", "message": {"content": content}}]}
-
-    def test_model_settle_has_no_amount(self):
-        with patch.object(app, "send_groq", return_value=self.reply("settle")):
-            self.assertEqual(app.interpret("Anurag ne pura hisaab clear kar diya", None, ["Anurag"]),
-                             ("settle", "Anurag", None))
-
-    def test_named_amount_turns_settle_into_payment(self):
-        with patch.object(app, "send_groq", return_value=self.reply("settle")):
-            self.assertEqual(app.interpret("Anurag ne pura ₹2000 clear kar diya", None, ["Anurag"]),
-                             ("payment", "Anurag", 200000))
 
 
 if __name__ == "__main__":

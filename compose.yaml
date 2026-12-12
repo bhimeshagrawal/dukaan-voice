@@ -1,12 +1,48 @@
 services:
   dukaanvoice:
     build: .
+    mem_limit: 8g
     ports:
       - "127.0.0.1:${PORT:-8080}:8080"
     environment:
-      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HOME: /models/huggingface
       DB_PATH: ${DB_PATH:-/data/ledger.sqlite3}
     volumes:
       - ledger:/data
+      - huggingface:/models/huggingface
+    depends_on:
+      ollama-model:
+        condition: service_completed_successfully
+
+  ollama:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      # Keep the CPU model within the memory available to small Docker VMs.
+      LLAMA_ARG_REPACK: "false"
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  ollama-model:
+    image: ollama/ollama:latest
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ['ollama show "$$OLLAMA_MODEL" >/dev/null 2>&1 || exec ollama pull "$$OLLAMA_MODEL"']
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
+    depends_on:
+      ollama:
+        condition: service_healthy
+
 volumes:
   ledger:
+  huggingface:
+  ollama:

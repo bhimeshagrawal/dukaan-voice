@@ -1,0 +1,111 @@
+import base64
+import binascii
+import contextlib
+import json
+import select
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+if __package__:
+    from .errors import UserError
+else:
+    from errors import UserError
+
+
+WORKER = Path(__file__).with_name("speech_worker.py")
+
+
+class SpeechWorker:
+    """Keep one model warm in a dedicated process."""
+
+    def __init__(self, stage, label):
+        self.stage = stage
+        self.label = label
+        self.process = None
+        self.lock = threading.Lock()
+
+    def start(self):
+        try:
+            self.process = subprocess.Popen(
+                [sys.executable, "-u", str(WORKER), self.stage],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            )
+            response = self._read(timeout=600)
+            if "error" in response:
+                raise UserError(response["error"])
+        except (OSError, ValueError, UserError) as exc:
+            self.close()
+            raise UserError(f"Could not start {self.label}. {exc}") from exc
+
+    def _read(self, timeout):
+        if not select.select([self.process.stdout], [], [], timeout)[0]:
+            raise UserError(f"{self.label} timed out.")
+        line = self.process.stdout.readline()
+        if not line:
+            raise UserError(f"{self.label} stopped. Check its logs and Python environment.")
+        return json.loads(line)
+
+    def request(self, **payload):
+        with self.lock:
+            if not self.process or self.process.poll() is not None:
+                raise UserError(f"{self.label} is unavailable. Restart the application.")
+            try:
+                self.process.stdin.write(json.dumps(payload).encode() + b"\n")
+                self.process.stdin.flush()
+                response = self._read(timeout=85)
+            except (OSError, ValueError, UserError):
+                # A timed-out worker could still return its old reply on the next request.
+                self.close()
+                raise
+            if "error" in response:
+                raise UserError(response["error"])
+            return response
+
+    def close(self):
+        if not self.process:
+            return
+        with contextlib.suppress(ProcessLookupError):
+            if self.process.poll() is None:
+                self.process.terminate()
+            try:
+                self.process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        self.process.stdin.close()
+        self.process.stdout.close()
+        self.process = None
+
+
+class SpeechStack:
+    def __init__(self):
+        self.stt = SpeechWorker("stt", "SraVaani-1.0")
+        self.tts = SpeechWorker("tts", "Indic Parler-TTS")
+
+    def start(self):
+        try:
+            self.stt.start()
+            self.tts.start()
+        except UserError:
+            self.close()
+            raise
+
+    def transcribe(self, wav):
+        try:
+            result = self.stt.request(audio=base64.b64encode(wav).decode())
+            return result["text"], result["language"]
+        except (OSError, ValueError, KeyError) as exc:
+            raise UserError("The speech model could not read the recording.") from exc
+
+    def synthesize(self, text, language):
+        try:
+            result = self.tts.request(text=text, language=language)
+            return base64.b64decode(result["audio"], validate=True)
+        except (OSError, ValueError, KeyError, binascii.Error) as exc:
+            raise UserError("The speech model could not generate a reply.") from exc
+
+    def close(self):
+        self.tts.close()
+        self.stt.close()
