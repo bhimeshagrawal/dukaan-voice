@@ -1,3 +1,5 @@
+import { uiError } from "../../i18n/messages.js";
+
 const id = localStorage.getItem("dukaan-ledger") ??
   [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 localStorage.setItem("dukaan-ledger", id);
@@ -19,8 +21,7 @@ export async function requestLedger(path, { payload, timeout = 8_000 } = {}) {
     response = await fetch(path, options);
     data = await response.json();
   } catch (error) {
-    throw new Error(error.name === "TimeoutError" ? "The request timed out. Please try again." :
-      "Couldn't reach the ledger. Check your connection and try again.");
+    throw uiError(error.name === "TimeoutError" ? "timeout" : "connectionFailed");
   }
   if (!response.ok) {
     throw Object.assign(new Error(data.error), { transcript: data.transcript, language: data.language });
@@ -32,7 +33,7 @@ export async function requestLedger(path, { payload, timeout = 8_000 } = {}) {
 // so the recording is fetched here and played from a blob URL.
 export async function requestRecording(id) {
   const response = await fetch(`/api/recordings/${id}`, { headers: ledgerHeaders(), signal: AbortSignal.timeout(15_000) });
-  if (!response.ok) throw new Error("That recording is no longer available.");
+  if (!response.ok) throw uiError("recordingUnavailable");
   return response.blob();
 }
 

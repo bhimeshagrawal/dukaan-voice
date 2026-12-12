@@ -1,6 +1,7 @@
 import { playAudio, playBrowserSpeech } from "../voice/playback.js";
 import { clipPayload, encodeWav, recordTurn } from "../voice/recording.js";
-import { balanceText, money, unitLabel } from "./format.js";
+import { translate, uiError } from "../../i18n/messages.js";
+import { commandMessage } from "./format.js";
 import { requestLedger, requestRecording, requestSpeech } from "./ledgerApi.js";
 
 const spokenAmount = new Intl.NumberFormat("hi-IN-u-nu-latn");
@@ -12,7 +13,7 @@ let prices = [];
 let ledgerReady = false;
 let phase = "loading";
 let conversation = null;
-let speakerWarning = "";
+let speakerWarning = false;
 let playing = null;
 
 let response = null;
@@ -62,13 +63,18 @@ async function playReply(reply, session) {
   }
 }
 
-function show(message, transcript = "", kind = "", hindi = "", english = message, recordingId = null) {
-  response = { message, transcript, kind, recordingId };
-  return hindi ? { hindi, english } : null;
+function show(messageKey, values, transcript = "", kind = "", hindi = "", english, recordingId = null) {
+  response = { messageKey, values, transcript, kind, recordingId };
+  return hindi ? { hindi, english: english ?? translate("en", messageKey, values) } : null;
 }
 
-function showError(error) {
-  commandError = { message: error.message, transcript: error.transcript, kind: "error" };
+function showError(messageKey, error) {
+  commandError = {
+    messageKey: error?.messageKey ?? messageKey,
+    detail: error?.messageKey ? "" : error?.message,
+    transcript: error?.transcript,
+    kind: "error",
+  };
 }
 
 const spokenUnits = { kg: ["किलो", "kilo"], g: ["ग्राम", "gram"], l: ["लीटर", "litre"], ml: ["एमएल", "ml"],
@@ -93,34 +99,32 @@ function spokenBill() {
 
 function showDraft(transcript = "", readAloud = false) {
   if (draft.kind === "rate") {
-    const rate = `${money(draft.paise)}/${unitLabel(draft.unit)}`;
     const amount = spokenAmount.format(draft.paise / 100);
-    return show(`Set rate · ${draft.customer} · ${rate}. Sahi hai?`, transcript, "draft",
+    return show("confirmRate", { item: draft.customer, paise: draft.paise, unit: draft.unit }, transcript, "draft",
       readAloud ? `${draft.customer} का रेट ${amount} रुपये ${spokenUnits[draft.unit]?.[0] || "एक"}। क्या यह सही है?` : "",
-      `Set the rate of ${draft.customer} to ${amount} rupees per ${unitLabel(draft.unit)}. Is that correct?`);
+      `Set the rate of ${draft.customer} to ${amount} rupees per ${translate("en", draft.unit)}. Is that correct?`);
   }
   if (draft.items) {
     if (draft.pricingItem) {
-      return show(`${draft.pricingItem}: what is the rate?`, transcript, "draft",
+      return show("askRate", { item: draft.pricingItem }, transcript, "draft",
         readAloud ? `${draft.pricingItem} का रेट क्या है?` : "", `What is the rate of ${draft.pricingItem}?`);
     }
     if (draft.correcting) {
-      return show("Say what to change: an item, a rate, the name, or a round-off.", transcript, "draft",
+      return show("correctBill", {}, transcript, "draft",
         readAloud ? "क्या बदलना है, बताइए।" : "", "What should I change?");
     }
-    const label = draft.kind === "cash_sale" ? "cash sale" : "credit sale";
     const [hindi, english] = spokenBill();
-    return show(`Confirm ${label} · ${draft.customer} · ${money(draft.paise)}. Sahi hai?`, transcript, "draft",
+    return show("confirmEntry", { ...draft, entryKind: draft.kind === "cash_sale" ? "cash_sale" : "credit" }, transcript, "draft",
       readAloud ? hindi : "", english);
   }
   if (draft.correcting) {
-    return show("Say the corrected amount or customer name.", transcript, "draft",
+    return show("correctEntry", {}, transcript, "draft",
       readAloud ? "सही रकम या ग्राहक का नाम बताइए।" : "");
   }
   const kind = draft.kind === "credit" ? "credit sale" : "payment received";
   const spokenKind = draft.kind === "credit" ? "उधार दिया" : "भुगतान मिला";
   const amount = spokenAmount.format(draft.paise / 100);
-  return show(`Confirm ${kind} · ${draft.customer} · ${money(draft.paise)}. Sahi hai?`, transcript, "draft",
+  return show("confirmEntry", { ...draft, entryKind: draft.kind }, transcript, "draft",
     readAloud ? `${draft.customer}। ${amount} रुपये ${spokenKind}। क्या यह सही है?` : "",
     `${draft.customer}, ${kind} for ${amount} rupees. Is that correct?`);
 }
@@ -161,30 +165,27 @@ export async function playRecording(id) {
     await audio.play();
   } catch (error) {
     playing = null;
-    showError(error);
+    showError("playbackFailed", error);
     publish();
   }
 }
 
 // Tap "Remove" on an entry: it is struck through and stops counting in balances (spec 02).
-export async function removeEntry(entry) {
-  if (!window.confirm(`Remove ${kindLabelFor(entry)} · ${entry.customer} · ${money(entry.paise)}?`)) return;
+export async function removeEntry(entry, t) {
+  const message = commandMessage(t, { messageKey: "confirmRemoval", values: { ...entry, entryKind: entry.kind } });
+  if (!window.confirm(message)) return;
   try {
     const data = await requestLedger(`/api/entries/${entry.id}/remove`, { payload: {} });
     draft = data.draft;
     entries = data.entries;
     balances = data.balances;
     prices = data.prices ?? [];
-    show(`Removed · ${entry.customer} · ${money(entry.paise)}`, "", "removed");
+    show("entryRemoved", entry, "", "removed");
     commandError = null;
   } catch (error) {
-    showError(error);
+    showError("removeFailed", error);
   }
   publish();
-}
-
-function kindLabelFor(entry) {
-  return { credit: "credit sale", payment: "payment", cash_sale: "cash sale" }[entry.kind] ?? "entry";
 }
 
 async function submit(audio, session, clip = null) {
@@ -208,11 +209,11 @@ async function submit(audio, session, clip = null) {
       reply = showDraft(data.transcript, true);
     } else if (kind === "rate_saved") {
       const { item, unit } = data.result;
-      reply = show(`Rate saved · ${item} · ${money(paise)}/${unitLabel(unit)}`, data.transcript, kind, "रेट सेव हो गया।",
+      reply = show("rateSaved", { item, paise, unit }, data.transcript, kind, "रेट सेव हो गया।",
         `Saved the rate for ${item}.`);
     } else if (kind === "saved" && entries[0]?.kind === "cash_sale") {
       const entry = entries[0];
-      reply = show(`Saved cash sale · ${entry.customer} · ${money(entry.paise)}`, data.transcript, kind,
+      reply = show("cashSaved", entry, data.transcript, kind,
         "कैश बिल सेव हो गया।", `Saved a cash sale of ${spokenAmount.format(entry.paise / 100)} rupees.`,
         entry.recordings?.[0]?.id ?? null);
     } else if (kind === "saved") {
@@ -222,33 +223,33 @@ async function submit(audio, session, clip = null) {
         entry.balance < 0 ? `के ${amount} रुपये अग्रिम हैं।` : "का हिसाब बराबर है।";
       const englishBalance = entry.balance > 0 ? `${amount} rupees are outstanding.` :
         entry.balance < 0 ? `${amount} rupees were paid in advance.` : "The balance is settled.";
-      reply = show(`Saved · ${entry.customer} · ${money(entry.paise)} · ${balanceText(entry.balance)}`,
+      reply = show("entrySaved", entry,
         data.transcript, kind, `बही में दर्ज हो गया। ${entry.customer} ${balance}`,
         `Saved ${spokenAmount.format(entry.paise / 100)} rupees for ${entry.customer}. ${englishBalance}`,
         entry.recordings?.[0]?.id ?? null);
     } else if (kind === "removed") {
       const removed = data.result.entry;
-      reply = show(`Removed · ${removed.customer} · ${money(removed.paise)}. Say it again if needed.`, data.transcript, kind,
+      reply = show("entryRemovedVoice", removed, data.transcript, kind,
         "पिछली एंट्री हटा दी।", `Removed the last entry for ${removed.customer}.`);
     } else if (kind === "cancelled") {
-      reply = show("Pending entry cancelled.", data.transcript, kind, "लेन-देन रद्द कर दिया गया।");
+      reply = show("cancelled", {}, data.transcript, kind, "लेन-देन रद्द कर दिया गया।");
     } else if (kind === "balance") {
       if (!known) {
-        reply = show(`No confirmed entries for ${customer}.`, data.transcript, kind,
+        reply = show("noConfirmedEntries", { customer }, data.transcript, kind,
           `${customer} का कोई लेन-देन बही में दर्ज नहीं है।`);
       } else if (paise === 0) {
-        reply = show(`${customer} · Paid up, nothing due`, data.transcript, kind, `${customer} का हिसाब बराबर है।`,
+        reply = show("customerBalance", { customer, balance: paise }, data.transcript, kind, `${customer} का हिसाब बराबर है।`,
           `${customer}'s balance is settled.`);
       } else {
         const amount = spokenAmount.format(Math.abs(paise) / 100);
         const label = paise < 0 ? "advance" : "outstanding";
         const spoken = paise < 0 ? "अग्रिम है" : "बाकी है";
-        reply = show(`${customer} · ${money(Math.abs(paise))} ${label}`, data.transcript, kind,
+        reply = show("customerBalance", { customer, balance: paise }, data.transcript, kind,
           `${customer} के ${amount} रुपये ${spoken}।`, `${customer} has ${amount} rupees ${label}.`);
       }
     }
   } catch (error) {
-    showError(error);
+    showError("commandFailed", error);
     setReplyLanguage(session, error.language);
     reply = { hindi: "कृपया अपनी बात फिर से कहिए।", english: error.message };
     const previousDraftId = draft?.id;
@@ -264,7 +265,7 @@ async function submit(audio, session, clip = null) {
     phase = "generatingReply";
     publish();
     if (!await playReply(reply, session) && conversation === session) {
-      speakerWarning = "Couldn’t play the spoken reply. Read the result below.";
+      speakerWarning = true;
       stopConversation();
     }
   }
@@ -292,12 +293,12 @@ function listen(session) {
       publish();
     },
     onSilence() {
-      showError(new Error("I didn't hear anything. Tap the microphone and speak, then tap again."));
+      showError("noSpeech");
       stopConversation();
     },
     async onComplete(blob) {
       if (!blob) {
-        showError(new Error("I couldn't read the recording. Please try again."));
+        showError("unreadableRecording");
         stopConversation();
         return;
       }
@@ -312,7 +313,7 @@ function listen(session) {
         if (conversation === session) stopConversation();
       } catch {
         if (conversation !== session) return;
-        showError(new Error("I couldn't continue the conversation. Please try again."));
+        showError("conversationFailed");
         stopConversation();
       }
     },
@@ -326,13 +327,13 @@ export async function toggleConversation() {
   let session;
   try {
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder || !window.AudioContext) {
-      throw new Error("Open this app over HTTPS or localhost in a browser with microphone support.");
+      throw uiError("unsupportedMicrophone");
     }
     const context = new AudioContext();
     session = { context, stop: new AbortController() };
     conversation = session;
     phase = "opening";
-    speakerWarning = "";
+    speakerWarning = false;
     commandError = null;
     publish();
     // Some browsers populate their voice list asynchronously after the first request.
@@ -344,7 +345,7 @@ export async function toggleConversation() {
       return;
     }
     session.stream = stream;
-    if (!await ready) throw new Error("Audio playback could not start. Tap to try again.");
+    if (!await ready) throw uiError("audioFailed");
     if (conversation !== session) return;
     session.analyser = context.createAnalyser();
     session.input = context.createMediaStreamSource(stream);
@@ -356,7 +357,7 @@ export async function toggleConversation() {
   } catch (error) {
     if (session && conversation !== session) return;
     stopConversation();
-    showError(error.name === "NotAllowedError" ? new Error("Allow microphone access in your browser and try again.") : error);
+    showError(error.name === "NotAllowedError" ? "micPermission" : "micFailed", error);
     publish();
   }
 }
@@ -374,7 +375,7 @@ export async function connectLedger() {
     if (draft) showDraft();
   } catch {
     phase = "offline";
-    showError(new Error("Couldn't connect to the ledger. Check your connection and try again."));
+    showError("connectionFailed");
   }
   publish();
 }

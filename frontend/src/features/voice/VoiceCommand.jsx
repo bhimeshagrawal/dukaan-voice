@@ -1,67 +1,68 @@
 import { useLayoutEffect, useRef } from "react";
-import { lineDetail, money } from "../ledger/format.js";
+import { useLanguage, VoiceExample } from "../../i18n/LanguageProvider.jsx";
+import { commandMessage, lineDetail, lineName, money } from "../ledger/format.js";
 import { connectLedger, playRecording, toggleConversation } from "../ledger/ledgerStore.js";
 import Microphone from "./Microphone.jsx";
 
-const phaseMessages = {
-  loading: "Connecting to your ledger…",
-  opening: "Opening the microphone…",
-  recording: "Listening… tap again when you're done",
-  preparing: "Preparing your recording…",
-  processing: "Processing your voice command…",
-  generatingReply: "Preparing the spoken reply…",
-  speaking: "Speaking… wait for your turn",
-};
+const activePhases = new Set(["loading", "opening", "recording", "preparing", "processing", "generatingReply", "speaking"]);
 
 // Itemized read-back (BILL-14). The line asking for a rate is highlighted.
 function BillTable({ draft }) {
+  const { t } = useLanguage();
   return (
     <table className="bill">
       <tbody>
         {draft.items.map((line, index) => (
           <tr key={`${line.name}-${index}`} className={draft.pricing === index ? "asking" : undefined}>
-            <th scope="row">{line.name}</th>
-            <td>{lineDetail(line)}</td>
-            <td>{line.paise == null ? "Rate?" : money(line.paise)}</td>
+            <th scope="row">{lineName(t, line.name)}</th>
+            <td>{lineDetail(t, line)}</td>
+            <td>{line.paise == null ? t("rateQuestion") : money(line.paise)}</td>
           </tr>
         ))}
       </tbody>
-      <tfoot><tr><th scope="row" colSpan="2">Total</th><td>{money(draft.paise)}</td></tr></tfoot>
+      <tfoot><tr><th scope="row" colSpan="2">{t("total")}</th><td>{money(draft.paise)}</td></tr></tfoot>
     </table>
   );
 }
 
-export function PlayButton({ id, playingId, label = "Hear what you said" }) {
+export function PlayButton({ id, playingId, label = "hearRecording" }) {
+  const { t } = useLanguage();
   const playing = playingId === id;
   return (
     <button type="button" className="play" aria-pressed={playing} onClick={() => void playRecording(id)}>
-      <span aria-hidden="true">{playing ? "■" : "▶"}</span> {playing ? "Stop" : label}
+      <span aria-hidden="true">{playing ? "■" : "▶"}</span> {t(playing ? "stop" : label)}
     </button>
   );
 }
 
 function CommandResponse({ result, error = false, draft = null, playingId = null }) {
+  const { language, t } = useLanguage();
   // On the read-back, replay the latest thing said for this entry before confirming (REC-7).
   const latest = error ? null : result?.kind === "draft" ? draft?.recordings?.at(-1) : result?.recordingId;
+  const showEnglishError = language === "en" && ["commandFailed", "removeFailed"].includes(result?.messageKey);
+  const message = result && ((showEnglishError && result.detail) || commandMessage(t, result));
   return (
     <div className="response" role={error ? "alert" : "status"} data-kind={result?.kind} hidden={!result}>
-      <strong>{result?.message}</strong>
+      <strong>{message}</strong>
       {!error && result?.kind === "draft" && draft?.items ? <BillTable draft={draft} /> : null}
-      {result?.transcript ? <span>Heard “{result.transcript}”</span> : null}
+      {result?.transcript ? <span>{t("heard", { transcript: result.transcript })}</span> : null}
       {latest ? <PlayButton id={latest} playingId={playingId} /> : null}
+      {result?.detail && !showEnglishError ? (
+        <details><summary>{t("errorDetails")}</summary><span lang="en">{result.detail}</span></details>
+      ) : null}
     </div>
   );
 }
 
 export default function VoiceCommand({ state, visible, busy }) {
+  const { t } = useLanguage();
   const { phase, draft, conversationActive, speakerWarning, response, commandError } = state;
   const offline = phase === "offline";
   const panel = useRef(null);
   const restoreFocus = useRef(false);
-  const instruction = phaseMessages[phase] ?? (speakerWarning ||
-    (draft?.pricingItem ? `Tap and say the rate of ${draft.pricingItem}.` :
-      draft ? "Tap and reply to the pending entry." :
-        "Say a sale, payment, or balance question."));
+  const instruction = activePhases.has(phase) ? t(phase) : speakerWarning ? t("speakerWarning") :
+    draft?.pricingItem ? t("sayRate", { item: draft.pricingItem }) :
+      t(draft ? "replyToDraft" : "sayCommand");
   const showExample = phase === "idle" && !draft && !speakerWarning && !response && !commandError;
 
   useLayoutEffect(() => {
@@ -77,17 +78,17 @@ export default function VoiceCommand({ state, visible, busy }) {
 
   return (
     <section className="panel command" aria-labelledby="voice-heading" ref={panel}>
-      <h2 id="voice-heading">Voice command</h2>
+      <h2 id="voice-heading">{t("voiceCommand")}</h2>
       <div className="command-controls">
         {visible ? <Microphone active={conversationActive} recording={phase === "recording"} busy={busy} hasDraft={Boolean(draft)} onToggle={toggleConversation} /> : null}
         <p id="instruction" className="instruction" role="status"
           hidden={offline}>
           {instruction}
         </p>
-        {showExample ? <p className="command-example" lang="hi-Latn">“Ramesh ne ₹250 ka udhaar liya.”</p> : null}
+        {showExample ? <p className="command-example"><VoiceExample /></p> : null}
         <CommandResponse result={response} draft={draft} playingId={state.playingId} />
         <CommandResponse result={commandError} error />
-        {offline ? <button id="retry" className="action primary" type="button" onClick={retry}>Retry connection</button> : null}
+        {offline ? <button id="retry" className="action primary" type="button" onClick={retry}>{t("retry")}</button> : null}
       </div>
     </section>
   );

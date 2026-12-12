@@ -38,7 +38,7 @@ These are what make DukaanVoice trustworthy. A spec that breaks one needs an exp
 
 - **Requirement keywords.** **MUST** means required for the finale. **SHOULD** means build it if time allows. **LATER** means out of scope for the finale and listed so nobody builds it by accident.
 - **Languages.** Every voice feature MUST work in Hinglish, Hindi (Devanagari) and English. Awadhi SHOULD work through the model. Each spec lists the phrases we test.
-- **Replies.** On-screen text is English. Spoken replies are Hindi, as today.
+- **Replies.** The interface supports English, Hindi, Tamil, and Telugu. Spoken replies use Hindi or English based on the transcript.
 - **Tests.** Unit tests mock Groq (see `tests/`). A short live check against the real model runs before marking a spec Implemented.
 
 ## Current system (baseline)

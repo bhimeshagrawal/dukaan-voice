@@ -3,8 +3,10 @@ import AppHeader from "./components/AppHeader.jsx";
 import LedgerActivity from "./features/ledger/LedgerActivity.jsx";
 import { getSnapshot, subscribe } from "./features/ledger/ledgerStore.js";
 import VoiceCommand from "./features/voice/VoiceCommand.jsx";
+import { useLanguage } from "./i18n/LanguageProvider.jsx";
 
 export default function App() {
+  const { t } = useLanguage();
   const state = useSyncExternalStore(subscribe, getSnapshot);
   const { ledgerReady, phase, balances, entries, prices } = state;
   const busy = phase !== "idle";
@@ -15,7 +17,7 @@ export default function App() {
     <>
       <AppHeader connection={connection} />
       <main className="workspace">
-        <h1>Credit ledger</h1>
+        <h1>{t("ledgerTitle")}</h1>
         <div className="columns">
           <VoiceCommand state={state} visible={visible} busy={busy} />
           <LedgerActivity balances={balances} entries={entries} prices={prices} visible={visible} offline={phase === "offline"}

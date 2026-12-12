@@ -252,3 +252,31 @@ button:disabled { cursor: default; }
   .mic-circle { transition: none; }
   .mic:not(:disabled):is(:hover, :active) .mic-circle { transform: none; }
 }
+
+.app-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px 12px;
+}
+.language-picker {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--primary);
+  font: inherit;
+  font-size: .9rem;
+}
+.language-picker:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+
+:root:is([lang="hi"], [lang="ta"], [lang="te"]) {
+  --display: system-ui, sans-serif;
+}
+:root:is([lang="hi"], [lang="ta"], [lang="te"]) :is(.landing h1, .landing h2, .workspace h1) {
+  letter-spacing: normal;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}

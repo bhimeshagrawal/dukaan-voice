@@ -12,6 +12,10 @@ Tap the microphone, allow access, and speak a command. Tap again to finish recor
 
 SraVaani-1.0 handles speech recognition and Ollama interprets ledger commands. The browser uses an installed voice for spoken replies when it has one in the reply language. Indic Parler-TTS generates the reply when browser speech is unavailable. Replies support Hindi and English. The transcript’s script determines the reply language. Model inference runs locally, and Docker volumes persist both the model cache and the ledger.
 
+## Interface language
+
+Choose English, हिन्दी, தமிழ், or తెలుగు from the header on the home page or ledger. The app initially uses the browser’s preferred supported language, with English as the fallback. A selection applies immediately and is saved in that browser. Voice commands and spoken replies support Hindi and English.
+
 ## Spoken numbers
 
 Keep number normalization immediately before TTS tokenization. Spell out amounts, dates, percentages, and decimal digits in the reply language so the speech model receives the words to pronounce. Slash-separated dates use day-month-year. The ledger stores amounts as integer paise, and the UI formats amounts for display.

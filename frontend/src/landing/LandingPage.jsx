@@ -1,35 +1,28 @@
 import ProductPreview from "./ProductPreview.jsx";
 import LandingIcon from "./LandingIcon.jsx";
+import { LanguagePicker, useLanguage } from "../i18n/LanguageProvider.jsx";
 import "./landing.css";
 
 const sections = [
-  ["features", "Features"],
-  ["how-it-works", "How it works"],
-  ["why-dukaanvoice", "Why DukaanVoice"],
+  ["features", "features"],
+  ["how-it-works", "howItWorks"],
+  ["why-dukaanvoice", "whyDukaanVoice"],
 ];
 
 const features = [
-  ["mic", "Record credit & payments", "Say who bought on udhaar or who paid you. Their balance updates when the entry is saved."],
-  ["receipt", "Make itemized bills", "Say the items and quantities in one go. DukaanVoice uses your saved rates to total cash or credit bills."],
-  ["coins", "Check balances", "Ask how much a customer owes and hear the answer while you’re at the counter."],
-  ["undo", "Review & undo", "Check your recent entries, replay saved voice commands, and undo a mistaken entry."],
+  ["mic", "recordCredit"],
+  ["receipt", "makeBills"],
+  ["coins", "checkBalances"],
+  ["undo", "reviewUndo"],
 ];
 
-const steps = [
-  ["mic", "Speak", "Tap the microphone and speak a sale, payment, or balance question in Hindi or English."],
-  ["review", "Review", "Check what DukaanVoice heard. Entries usually save right away, and you can remove a mistaken entry."],
-  ["check", "Move on", "Your saved entries and itemized bills are ready to look up when you need them."],
-];
-
-const benefits = [
-  ["bolt", "Keep serving customers", "Say an entry while you’re weighing, packing, or handing over an order."],
-  ["shop", "Use familiar shop language", "Speak in Hindi or English the way you would across the counter."],
-  ["book", "Keep a clear khata", "Find what customers owe alongside their payments and sales in one place."],
-];
+const steps = [["mic", "speak"], ["review", "review"], ["check", "moveOn"]];
+const benefits = [["bolt", "keepServing"], ["shop", "shopLanguage"], ["book", "clearKhata"]];
 
 function BrandLink() {
+  const { t } = useLanguage();
   return (
-    <a className="brand landing-brand" href="/" aria-label="DukaanVoice home">
+    <a className="brand landing-brand" href="/" aria-label={t("home")}>
       <img src="/dukaan-voice-icon.png" width="36" height="36" alt="" />
       DukaanVoice
     </a>
@@ -37,53 +30,56 @@ function BrandLink() {
 }
 
 function SectionLinks({ label }) {
+  const { t } = useLanguage();
   return (
     <nav className="landing-nav" aria-label={label}>
-      {sections.map(([id, name]) => <a key={id} href={`#${id}`}>{name}</a>)}
+      {sections.map(([id, name]) => <a key={id} href={`#${id}`}>{t(name)}</a>)}
     </nav>
   );
 }
 
 function LedgerLink({ variant = "primary", arrow = true }) {
+  const { t } = useLanguage();
   return (
     <a className={`landing-button landing-button--${variant}`} href="/ledger">
-      Open ledger
+      {t("openLedger")}
       {arrow && <LandingIcon name="arrow" />}
     </a>
   );
 }
 
 export default function LandingPage() {
+  const { t } = useLanguage();
   return (
     <div className="landing">
-      <a className="landing-skip" href="#landing-main">Skip to content</a>
+      <a className="landing-skip" href="#landing-main">{t("skip")}</a>
       <header className="landing-header landing-shell">
         <BrandLink />
-        <SectionLinks label="Main navigation" />
-        <LedgerLink arrow={false} />
+        <SectionLinks label={t("mainNav")} />
+        <div className="landing-header-actions"><LanguagePicker /><LedgerLink arrow={false} /></div>
       </header>
       <main id="landing-main" className="landing-main" tabIndex={-1}>
         <section className="landing-hero landing-shell" aria-labelledby="landing-title">
           <div className="landing-hero-copy">
-            <h1 id="landing-title">Your shop’s<br />khata, <em>by voice.</em></h1>
+            <h1 id="landing-title">{t("heroTitle")} <em>{t("heroEmphasis")}</em></h1>
             <p className="landing-lede">
-              Record udhaar, make itemized bills, and check customer balances in Hindi or English.
+              {t("heroDescription")}
             </p>
             <div className="landing-actions">
               <LedgerLink />
-              <a className="landing-button landing-button--text" href="#features">Explore features</a>
+              <a className="landing-button landing-button--text" href="#features">{t("explore")}</a>
             </div>
           </div>
           <ProductPreview />
         </section>
 
         <section id="features" className="landing-section landing-features landing-shell" aria-labelledby="features-title">
-          <h2 id="features-title">What you can do by voice</h2>
+          <h2 id="features-title">{t("voiceFeatures")}</h2>
           <ul className="landing-feature-grid">
-            {features.map(([icon, title, description]) => (
+            {features.map(([icon, title]) => (
               <li key={icon}>
                 <span className="landing-tile-icon"><LandingIcon name={icon} /></span>
-                <div><h3>{title}</h3><p>{description}</p></div>
+                <div><h3>{t(title)}</h3><p>{t(`${title}Description`)}</p></div>
               </li>
             ))}
           </ul>
@@ -91,12 +87,12 @@ export default function LandingPage() {
 
         <section id="how-it-works" className="landing-section landing-workflow" aria-labelledby="workflow-title">
           <div className="landing-shell">
-            <h2 id="workflow-title">How it works</h2>
+            <h2 id="workflow-title">{t("howItWorks")}</h2>
             <ol className="landing-columns">
-              {steps.map(([icon, title, description], index) => (
+              {steps.map(([icon, title], index) => (
                 <li key={icon}>
                   <span className="landing-step-number" aria-hidden="true">{index + 1}</span>
-                  <div><h3>{title}</h3><p>{description}</p></div>
+                  <div><h3>{t(title)}</h3><p>{t(`${title}Description`)}</p></div>
                 </li>
               ))}
             </ol>
@@ -105,12 +101,12 @@ export default function LandingPage() {
 
         <section id="why-dukaanvoice" className="landing-section landing-benefits" aria-labelledby="benefits-title">
           <div className="landing-shell">
-            <h2 id="benefits-title">Built for the shop counter</h2>
+            <h2 id="benefits-title">{t("shopCounter")}</h2>
             <ul className="landing-columns">
-              {benefits.map(([icon, title, description]) => (
+              {benefits.map(([icon, title]) => (
                 <li key={icon}>
                   <span className="landing-tile-icon"><LandingIcon name={icon} /></span>
-                  <div><h3>{title}</h3><p>{description}</p></div>
+                  <div><h3>{t(title)}</h3><p>{t(`${title}Description`)}</p></div>
                 </li>
               ))}
             </ul>
@@ -120,7 +116,7 @@ export default function LandingPage() {
       </main>
       <footer className="landing-footer landing-shell">
         <BrandLink />
-        <SectionLinks label="Footer navigation" />
+        <SectionLinks label={t("footerNav")} />
         <LedgerLink variant="text" />
       </footer>
     </div>

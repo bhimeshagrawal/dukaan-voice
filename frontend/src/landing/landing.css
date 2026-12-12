@@ -47,7 +47,7 @@
   transition: background-color 160ms ease;
 }
 .landing-button svg { flex: none; width: 18px; height: 18px; }
-.landing-header > .landing-button, .landing-footer > .landing-button { justify-self: end; }
+.landing-footer > .landing-button { justify-self: end; }
 .landing .landing-button--primary { background: var(--primary); color: var(--surface); }
 .landing .landing-button--primary:hover { background: var(--primary-hover); }
 .landing .landing-button--text { color: var(--primary); }
@@ -73,7 +73,7 @@
   font-size: clamp(2.55rem, 5.75vw, 5.45rem);
   line-height: 1.02;
 }
-.landing h1 em { font-weight: inherit; white-space: nowrap; }
+.landing h1 em { font-weight: inherit; white-space: normal; }
 .landing-lede {
   max-width: 37ch;
   margin-top: 20px;
@@ -160,4 +160,22 @@
 
 @media (prefers-reduced-motion: reduce) {
   .landing .landing-button { transition: none; }
+}
+
+.landing-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 10px;
+}
+@media (max-width: 520px) {
+  .landing-header, .landing-footer { grid-template-columns: auto minmax(0, 1fr); }
+  .landing-header-actions > .landing-button, .landing-footer > .landing-button {
+    min-height: 44px;
+    padding-inline: 12px;
+    white-space: normal;
+    text-align: center;
+  }
+  .landing-header .landing-nav { margin-block: 4px; }
 }

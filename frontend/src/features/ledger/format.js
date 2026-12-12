@@ -1,37 +1,66 @@
 const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 0 });
-const time = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
+const number = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 });
+const formatters = new Map();
+
+function getFormatters(language) {
+  if (!formatters.has(language)) {
+    const locale = `${language}-IN`;
+    formatters.set(language, {
+      time: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }),
+      plural: new Intl.PluralRules(locale),
+    });
+  }
+  return formatters.get(language);
+}
 
 export function money(paise) {
   return currency.format(paise / 100);
 }
 
 // Positive = customer owes the shop, negative = customer paid in advance, zero = settled.
-export function balanceText(paise) {
-  if (paise > 0) return `${money(paise)} due`;
-  if (paise < 0) return `${money(-paise)} advance`;
-  return "Paid up";
+export function balanceText(t, paise) {
+  if (paise === 0) return t("settled");
+  return t(paise > 0 ? "due" : "advance", { amount: money(Math.abs(paise)) });
 }
 
-const unitLabels = { kg: "kg", g: "g", l: "l", ml: "ml", pc: "pc", dozen: "dozen" };
-
-export function unitLabel(unit) {
-  return unitLabels[unit] ?? unit;
+export function rateText(t, paise, unit) {
+  return `${money(paise)}/${t(unit)}`;
 }
 
-export function quantityText(line) {
-  return line.quantity == null ? "" : `${Number(line.quantity.toFixed(3))} ${unitLabel(line.unit)}`;
+export function lineDetail(t, line) {
+  const quantity = line.quantity == null ? "" : `${number.format(line.quantity)} ${t(line.unit)}`;
+  const rate = line.unitPaise == null ? "" : rateText(t, line.unitPaise, line.priceUnit);
+  return [quantity, rate].filter(Boolean).join(" × ");
 }
 
-export function rateText(line) {
-  return line.unitPaise == null ? "" : `${money(line.unitPaise)}/${unitLabel(line.priceUnit)}`;
+export function lineName(t, name) {
+  return name === "Round-off" ? t("roundOff") : name;
 }
 
-export function lineDetail(line) {
-  return [quantityText(line), rateText(line)].filter(Boolean).join(" × ");
+export function customerName(t, name) {
+  return name === "Walk-in" ? t("walkIn") : name;
 }
 
-export const kindLabels = { credit: "Credit sale", payment: "Payment received", cash_sale: "Cash sale" };
+export function kindLabel(t, kind) {
+  return t(["credit", "payment", "cash_sale"].includes(kind) ? kind : "entry");
+}
 
-export function formatEntryTime(timestamp) {
-  return time.format(new Date(timestamp));
+export function formatEntryTime(language, timestamp) {
+  return getFormatters(language).time.format(new Date(timestamp));
+}
+
+export function itemCount(t, language, count) {
+  return t(`itemCount_${getFormatters(language).plural.select(count)}`, { count });
+}
+
+export function commandMessage(t, { messageKey, values = {} }) {
+  const { customer, item, paise, unit, entryKind, balance } = values;
+  return t(messageKey, {
+    customer: customerName(t, customer),
+    item,
+    amount: paise == null ? undefined : money(paise),
+    rate: unit == null ? undefined : rateText(t, paise, unit),
+    kind: entryKind == null ? undefined : kindLabel(t, entryKind),
+    balance: balance == null ? undefined : balanceText(t, balance),
+  });
 }

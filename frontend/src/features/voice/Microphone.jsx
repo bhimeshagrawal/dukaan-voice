@@ -1,4 +1,7 @@
+import { useLanguage } from "../../i18n/LanguageProvider.jsx";
+
 export default function Microphone({ active, recording = false, busy, hasDraft, onToggle }) {
+  const { t } = useLanguage();
   return (
     <div className="live-controls">
       <button
@@ -18,7 +21,7 @@ export default function Microphone({ active, recording = false, busy, hasDraft, 
             <rect x="5" y="5" width="14" height="14" rx="2" />
           </svg>
         </span>
-        <span>{recording ? "Tap to finish" : active ? "Stop" : hasDraft ? "Tap to reply" : "Tap to speak"}</span>
+        <span>{t(recording ? "tapToFinish" : active ? "stop" : hasDraft ? "tapToReply" : "tapToSpeak")}</span>
       </button>
     </div>
   );
