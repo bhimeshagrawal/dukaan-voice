@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import unicodedata
 import uuid
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -125,6 +126,51 @@ def outstanding(conn, scope, customer):
         FROM entries WHERE scope=? AND customer_key=? AND kind IN ('credit', 'payment') AND removed_at IS NULL
     """, (scope, customer_key(customer))).fetchone()
     return row["paise"], bool(row["count"])
+
+
+def whatsapp_number(value):
+    """Normalize an Indian mobile or a number with an explicit country code for wa.me."""
+    if not isinstance(value, str) or not 1 <= len(value) <= 40:
+        raise auth.AuthError("invalidWhatsAppNumber")
+    value = "".join(str(unicodedata.decimal(character, character)) for character in value)
+    if not re.fullmatch(r"[+0-9 ()-]+", value):
+        raise auth.AuthError("invalidWhatsAppNumber")
+    number = re.sub(r"[ ()-]", "", value)
+    if re.fullmatch(r"[6-9][0-9]{9}", number):
+        number = "91" + number
+    elif number.startswith("+"):
+        number = number[1:]
+    elif number.startswith("00"):
+        number = number[2:]
+    elif not re.fullmatch(r"91[0-9]{10}", number):
+        raise auth.AuthError("invalidWhatsAppNumber")
+    if not re.fullmatch(r"[1-9][0-9]{6,14}", number):
+        raise auth.AuthError("invalidWhatsAppNumber")
+    return number
+
+
+def bill_share_number(conn, scope, entry_id, phone):
+    entry = conn.execute("""
+        SELECT customer_key FROM entries
+        WHERE scope=? AND id=? AND kind IN ('credit', 'cash_sale') AND removed_at IS NULL
+    """, (scope, entry_id)).fetchone()
+    if not entry:
+        raise auth.AuthError("billShareUnavailable", 404)
+    key = entry["customer_key"]
+    # Anonymous sales share a placeholder identity, not a customer's contact.
+    if key == customer_key(bills.WALK_IN):
+        return {"phone": phone, "remember": False}
+    saved = conn.execute(
+        "SELECT phone FROM customer_whatsapp_numbers WHERE scope=? AND customer_key=?", (scope, key),
+    ).fetchone()
+    if saved:
+        if phone is not None and phone != saved["phone"]:
+            raise auth.AuthError("whatsAppNumberChanged", 409)
+        phone = saved["phone"]
+    elif phone is not None:
+        conn.execute("INSERT INTO customer_whatsapp_numbers (scope, customer_key, phone) VALUES (?, ?, ?)",
+                     (scope, key, phone))
+    return {"phone": phone, "remember": True}
 
 
 def get_draft(conn, scope):
@@ -434,7 +480,7 @@ class Handler(BaseHTTPRequestHandler):
     def send_auth_error(self, error):
         return self.send_data(error.status, {"errorKey": str(error)})
 
-    def auth_payload(self):
+    def json_payload(self):
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= 4096:
@@ -447,7 +493,7 @@ class Handler(BaseHTTPRequestHandler):
         return payload
 
     def post_auth(self):
-        payload = self.auth_payload()
+        payload = self.json_payload()
         previous_token = auth.request_token(self.headers)
         if self.path == "/api/auth/signout":
             with database() as conn:
@@ -538,7 +584,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         auth_path = self.path in {"/api/auth/signup", "/api/auth/signin", "/api/auth/signout", "/api/auth/language"}
         removal = re.fullmatch(r"/api/entries/([a-f0-9]{32})/remove", self.path)
-        if not (auth_path or removal or self.path in {"/api/command", "/api/speech"}):
+        share = re.fullmatch(r"/api/entries/([a-f0-9]{32})/whatsapp", self.path)
+        if not (auth_path or removal or share or self.path in {"/api/command", "/api/speech"}):
             return self.send_data(404, {"error": "Page not found."})
         # Cross-origin forms cannot submit JSON and no API route permits cross-origin fetches.
         if self.headers.get_content_type() != "application/json":
@@ -548,8 +595,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.post_auth()
             with database() as conn:
                 scope = auth.ledger_scope(self.account(conn)["id"])
+                if share:
+                    payload = self.json_payload()
+                    phone = whatsapp_number(payload["phone"]) if "phone" in payload else None
+                    conn.lock(scope)
+                    destination = bill_share_number(conn, scope, share[1], phone)
         except auth.AuthError as exc:
             return self.send_auth_error(exc)
+        if share:
+            return self.send_data(200, destination)
         if self.path == "/api/speech":
             return self.send_speech()
         if removal:

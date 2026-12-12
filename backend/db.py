@@ -20,6 +20,11 @@ CREATE TABLE IF NOT EXISTS entries (
     customer TEXT NOT NULL, customer_key TEXT NOT NULL, paise BIGINT NOT NULL, created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS entries_scope_customer ON entries(scope, customer_key);
+CREATE TABLE IF NOT EXISTS customer_whatsapp_numbers (
+    scope TEXT NOT NULL, customer_key TEXT NOT NULL,
+    phone TEXT NOT NULL CHECK (phone ~ '^[1-9][0-9]{6,14}$'),
+    PRIMARY KEY (scope, customer_key)
+);
 CREATE TABLE IF NOT EXISTS drafts (
     scope TEXT PRIMARY KEY, id TEXT NOT NULL, kind TEXT NOT NULL,
     customer TEXT NOT NULL, paise BIGINT NOT NULL, correcting INTEGER NOT NULL DEFAULT 0

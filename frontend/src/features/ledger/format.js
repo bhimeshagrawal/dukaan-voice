@@ -49,6 +49,21 @@ export function formatEntryTime(language, timestamp) {
   return getFormatters(language).time.format(new Date(timestamp));
 }
 
+export function billMessage(t, language, entry, namedCustomer) {
+  const items = (entry.items ?? []).map((line) => {
+    const description = [lineName(t, line.name), lineDetail(t, line)].filter(Boolean).join(" · ");
+    return `• ${description}: ${money(line.paise)}`;
+  });
+  return [
+    t("whatsAppBillTitle"),
+    ...(namedCustomer ? [t("whatsAppBillCustomer", { customer: entry.customer })] : []),
+    `${formatEntryTime(language, entry.created_at)} · ${kindLabel(t, entry.kind)}`,
+    ...(items.length ? ["", ...items] : []),
+    "",
+    `${t("total")}: ${money(entry.paise)}`,
+  ].join("\n");
+}
+
 export function itemCount(t, language, count) {
   return t(`itemCount_${getFormatters(language).plural.select(count)}`, { count });
 }

@@ -1,6 +1,7 @@
 import { useLanguage } from "../../i18n/LanguageProvider.jsx";
 import { balanceText, customerName, formatEntryTime, itemCount, kindLabel, lineDetail, lineName, money, rateText } from "./format.js";
 import { PlayButton } from "../voice/VoiceCommand.jsx";
+import BillShare from "./BillShare.jsx";
 import { removeEntry } from "./ledgerStore.js";
 
 function EmptyLedger() {
@@ -78,6 +79,7 @@ export default function LedgerActivity({ balances, entries, prices = [], visible
                       {entry.recordings?.length ? (
                         <PlayButton id={entry.recordings[0].id} playingId={playingId} label="playRecording" />
                       ) : null}
+                      <BillShare entry={entry} />
                       {removed ? null : (
                         <button type="button" className="remove" onClick={() => void removeEntry(entry, t)}>{t("remove")}</button>
                       )}

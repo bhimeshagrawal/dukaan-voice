@@ -205,19 +205,20 @@ async function submit(audio, session, clip = null) {
     balances = data.balances;
     prices = data.prices ?? [];
     const { kind, customer, paise, known } = data.result;
+    const savedEntry = entries.find((entry) => entry.id === data.result.entry_id);
     if (draft) {
       reply = showDraft(data.transcript, true);
     } else if (kind === "rate_saved") {
       const { item, unit } = data.result;
       reply = show("rateSaved", { item, paise, unit }, data.transcript, kind, "रेट सेव हो गया।",
         `Saved the rate for ${item}.`);
-    } else if (kind === "saved" && entries[0]?.kind === "cash_sale") {
-      const entry = entries[0];
+    } else if (kind === "saved" && savedEntry?.kind === "cash_sale") {
+      const entry = savedEntry;
       reply = show("cashSaved", entry, data.transcript, kind,
         "कैश बिल सेव हो गया।", `Saved a cash sale of ${spokenAmount.format(entry.paise / 100)} rupees.`,
         entry.recordings?.[0]?.id ?? null);
-    } else if (kind === "saved") {
-      const entry = entries[0];
+    } else if (kind === "saved" && savedEntry) {
+      const entry = savedEntry;
       const amount = spokenAmount.format(Math.abs(entry.balance) / 100);
       const balance = entry.balance > 0 ? `के ${amount} रुपये बाकी हैं।` :
         entry.balance < 0 ? `के ${amount} रुपये अग्रिम हैं।` : "का हिसाब बराबर है।";
