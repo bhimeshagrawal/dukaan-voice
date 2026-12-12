@@ -10,11 +10,17 @@ DukaanVoice is a voice-operated customer credit ledger. Use the microphone to re
 
 Tap the microphone, allow access, and speak a command. Tap again to finish recording and hear the reply. Tap the microphone again for the next command. Microphone access requires localhost or HTTPS.
 
-SraVaani-1.0 handles speech recognition and Ollama interprets ledger commands. The browser uses an installed voice for spoken replies when it has one in the reply language. Indic Parler-TTS generates the reply when browser speech is unavailable. Replies support Hindi and English. The transcript’s script determines the reply language. Model inference runs locally, and Docker volumes persist both the model cache and the ledger.
+SraVaani-1.0 handles speech recognition, and Ollama runs [BharatGen Param-1-7B](https://huggingface.co/bharatgenai/Param-1-7B) to interpret ledger commands. The default `OLLAMA_MODEL` points to a [community Q4_K_M GGUF conversion](https://huggingface.co/arunmcops/Param-1-7B-GGUF). The browser uses an installed voice for spoken replies when it has one in the reply language. Indic Parler-TTS generates the reply when browser speech is unavailable. Replies support Hindi and English. The transcript’s script determines the reply language. Model inference runs locally, and Docker volumes persist both the model cache and the ledger.
 
-## Interface language
+Param-1-7B is a pretrained base model. In live parser tests it classified a payment and a balance question as new credit. Use a test ledger when evaluating it.
 
-Choose English, हिन्दी, தமிழ், or తెలుగు from the header on the home page or ledger. The app initially uses the browser’s preferred supported language, with English as the fallback. A selection applies immediately and is saved in that browser. Voice commands and spoken replies support Hindi and English.
+## Shopkeeper accounts and interface language
+
+Open the ledger to create an account with a username and password. Choose English, हिन्दी, தமிழ், or తెలుగు during signup, or change the language from the header after signing in. The account's language applies to the home page and ledger and follows the shopkeeper across browsers and devices. Before signing in, the app uses the last language chosen in that browser, the browser's preferred supported language, or English. Voice commands and spoken replies support Hindi and English.
+
+If you used the ledger before accounts were added, create your account in the same browser and on the same site address to bring over your existing entries, prices, drafts, and recordings. Other accounts start with their own ledger.
+
+For an HTTPS deployment, set `SECURE_SESSION_COOKIE=on` to send the session cookie only over HTTPS.
 
 ## Spoken numbers
 
@@ -35,11 +41,12 @@ See [specs/](specs/) for the full requirements.
 ## Run the tests
 
 ```sh
-python3 -m venv .venv && .venv/bin/pip install indic-numtowords==1.1.0
-.venv/bin/python -m unittest discover -s backend/tests -t .
+python3 -m venv .venv && .venv/bin/pip install indic-numtowords==1.1.0 "psycopg[binary]==3.2.13"
+TEST_DATABASE_URL=postgresql://dukaanvoice:<password>@127.0.0.1:5432/dukaanvoice_test \
+  .venv/bin/python -m unittest discover -s backend/tests -t .
 ```
 
-The tests mock the speech and command models, so they run without Docker, Ollama or a Hugging Face token.
+Create the test database first. The database tests create and drop a temporary schema per test. The tests mock the speech and command models, so they run without Ollama or a Hugging Face token.
 
 ## Database
 
@@ -53,14 +60,7 @@ The ledger is stored in **PostgreSQL**.
   # .env
   DATABASE_URL=postgresql://dukaanvoice:<password>@127.0.0.1:5432/dukaanvoice
   ```
-- With no `DATABASE_URL`, the app falls back to a SQLite file (`DB_PATH`) so it still starts with zero setup.
-
-Tables are created and upgraded automatically on start. To run the tests on Postgres as well:
-
-```sh
-TEST_DATABASE_URL=postgresql://dukaanvoice:<password>@127.0.0.1:5432/dukaanvoice \
-  .venv/bin/python -m unittest discover -s backend/tests -t .
-```
+Tables are created and upgraded automatically on start.
 
 The app listens on `127.0.0.1` by default. Set `HOST` only inside a container whose port is published to localhost, as `compose.yaml` does.
 

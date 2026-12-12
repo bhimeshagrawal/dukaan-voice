@@ -1,20 +1,14 @@
-import tempfile
 import unittest
-from pathlib import Path
-from unittest.mock import patch
 
 from backend import app
+from backend.tests import ledger_schema
 
 SCOPE = "live:" + "0" * 32
 
 
 class LedgerBalanceTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        patcher = patch.object(app, "DB", Path(self.tmp.name) / "ledger.sqlite3")
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.addCleanup(self.tmp.cleanup)
+        self.enterContext(ledger_schema())
         app.initialize()
 
     def command(self, intent, customer=None, paise=None):

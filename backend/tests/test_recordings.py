@@ -2,15 +2,14 @@
 import base64
 import json
 import os
-import tempfile
 import unittest
 from email.message import Message
-from pathlib import Path
 from unittest.mock import patch
 
 from backend import app, recordings
+from backend.tests import ledger_schema
 
-SCOPE = "live:" + "c" * 32
+SCOPE = "account:" + "c" * 32
 CLIP = b"\x1aE\xdf\xa3 fake webm audio"
 
 
@@ -20,11 +19,7 @@ def clip_payload(data=CLIP, mime="audio/webm;codecs=opus"):
 
 class RecordingTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        patcher = patch.object(app, "DB", Path(self.tmp.name) / "ledger.sqlite3")
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.addCleanup(self.tmp.cleanup)
+        self.enterContext(ledger_schema())
         app.initialize()
         self.ids = iter(f"{n:032x}" for n in range(1, 100))
 
@@ -88,8 +83,8 @@ class RecordingTests(unittest.TestCase):
         handler = app.Handler.__new__(app.Handler)
         handler.path = path
         handler.headers = Message()
-        handler.headers["X-Ledger-Id"] = ledger
-        with patch.object(handler, "send_data") as sent:
+        with patch.object(handler, "account", return_value={"id": ledger}), \
+                patch.object(handler, "send_data") as sent:
             handler.do_GET()
         status, body, *rest = sent.call_args.args
         return status, body, rest[0] if rest else None

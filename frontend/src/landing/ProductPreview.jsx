@@ -19,7 +19,7 @@ export default function ProductPreview() {
       <blockquote><VoiceExample /></blockquote>
       <div className="landing-preview-result">
         <span className="landing-preview-check"><LandingIcon name="check" /></span>
-        <div><strong>{t("sampleSaved")}</strong><span className="landing-preview-customer">Ramesh</span></div>
+        <div><strong>{t("sampleSaved")}</strong><span className="landing-preview-customer">{t("sampleCustomer")}</span></div>
         <strong className="landing-preview-amount">+₹250</strong>
       </div>
     </figure>

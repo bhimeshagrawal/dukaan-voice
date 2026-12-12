@@ -1,37 +1,32 @@
-"""Run the suite on PostgreSQL by setting TEST_DATABASE_URL (default: SQLite temp files).
-
-Each test uses its own temporary ledger file; on PostgreSQL that path maps to its own schema,
-so tests stay isolated. Schemas are dropped when the test run ends.
-"""
-import atexit
+"""Create an isolated PostgreSQL schema for each database test."""
 import contextlib
-import hashlib
 import os
+import unittest
+import uuid
+from unittest.mock import patch
 
-TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL", "").strip()
+from backend import app, db
 
-if TEST_DATABASE_URL:
-    import psycopg
-    from psycopg.rows import dict_row
 
-    from backend import db
+@contextlib.contextmanager
+def ledger_schema():
+    url = os.getenv("TEST_DATABASE_URL", "").strip()
+    if not url:
+        raise unittest.SkipTest("Set TEST_DATABASE_URL to run PostgreSQL integration tests.")
 
-    schemas = set()
+    schema = f"test_{uuid.uuid4().hex}"
 
     @contextlib.contextmanager
-    def connect(sqlite_path):
-        schema = "test_" + hashlib.sha256(str(sqlite_path).encode()).hexdigest()[:16]
-        with psycopg.connect(TEST_DATABASE_URL, row_factory=dict_row) as raw:
-            raw.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
-            raw.execute(f"SET search_path TO {schema}")
-            schemas.add(schema)
-            yield db.Connection(raw, postgres=True)
+    def connect():
+        with db.connect(url) as conn:
+            conn.raw.execute(f"SET LOCAL search_path TO {schema}")
+            yield conn
 
-    def drop_schemas():
-        with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as raw:
-            for schema in schemas:
-                raw.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
-
-    db.connect = connect
-    db.database_url = lambda: TEST_DATABASE_URL
-    atexit.register(drop_schemas)
+    with db.connect(url) as conn:
+        conn.raw.execute(f"CREATE SCHEMA {schema}")
+    try:
+        with patch.object(app, "database", connect):
+            yield
+    finally:
+        with db.connect(url) as conn:
+            conn.raw.execute(f"DROP SCHEMA {schema} CASCADE")

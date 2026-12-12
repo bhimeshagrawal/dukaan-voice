@@ -127,13 +127,23 @@ class OllamaCommandTests(unittest.TestCase):
         self.addCleanup(local.stop)
 
     def test_model_receives_schema(self):
-        reply = {"done": True, "done_reason": "stop", "message": {
-            "content": '{"intent":"payment","customer_text":"सीमा","customer":"Seema","rupees":"875"}',
-        }}
-        interpreter = commands.CommandInterpreter(commands.OllamaCommandModel())
-        with patch.object(commands.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(reply).encode())) as request:
-            result = interpreter.interpret("आज सीमा ने आठ सौ पचहत्तर रुपये जमा किए।", None)
-        self.assertEqual(result, ("payment", "Seema", 87500))
-        self.assertEqual(json.loads(request.call_args.args[0].data)["format"]["required"], [
-            "intent", "customer_text", "customer", "rupees", "items", "item_text", "item", "quantity", "unit",
-        ])
+        content = '{"intent":"payment","customer_text":"सीमा","customer":"Seema","rupees":"875"}'
+        for model, endpoint, output in (
+            (commands.PARAM_MODEL, "generate", {"response": content}),
+            ("custom-model", "chat", {"message": {"content": content}}),
+        ):
+            with self.subTest(model=model), patch.dict(commands.os.environ, {"OLLAMA_MODEL": model}):
+                reply = {"done": True, "done_reason": "stop", **output}
+                interpreter = commands.CommandInterpreter(commands.OllamaCommandModel())
+                with patch.object(commands.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(reply).encode())) as urlopen:
+                    result = interpreter.interpret("आज सीमा ने आठ सौ पचहत्तर रुपये जमा किए।", None)
+                self.assertEqual(result, ("payment", "Seema", 87500))
+                request = urlopen.call_args.args[0]
+                self.assertTrue(request.full_url.endswith(f"/api/{endpoint}"))
+                payload = json.loads(request.data)
+                self.assertEqual(payload["format"]["required"], [
+                    "intent", "customer_text", "customer", "rupees", "items", "item_text", "item", "quantity", "unit",
+                ])
+                if endpoint == "generate":
+                    self.assertTrue(payload["raw"])
+                    self.assertIn('"transcript": "आज सीमा ने आठ सौ पचहत्तर रुपये जमा किए।"', payload["prompt"])

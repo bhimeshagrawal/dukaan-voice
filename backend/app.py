@@ -12,11 +12,12 @@ from pathlib import Path
 from fractions import Fraction
 
 if __package__:
-    from . import bills, db, recordings
+    from . import auth, bills, db, recordings
     from .commands import CommandInterpreter, OllamaCommandModel, customer_key
     from .errors import UserError
     from .voice import Voice
 else:
+    import auth
     import bills
     import db
     import recordings
@@ -27,7 +28,6 @@ else:
 
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend" / "dist"
-DB = Path(os.getenv("DB_PATH", ROOT / "data/ledger.sqlite3"))
 LOGGER = logging.getLogger("dukaanvoice")
 
 BILL_EDITS = {"edit_item", "remove_item", "add_item", "set_price", "round_off", "to_credit", "to_cash"}
@@ -48,17 +48,12 @@ ASSET_TYPES = {
 }
 
 
-@contextlib.contextmanager
-def database():
-    """PostgreSQL when DATABASE_URL is set, otherwise the SQLite file at DB_PATH."""
-    with db.connect(DB) as conn:
-        yield conn
-
+database = db.connect
 
 def initialize():
     with database() as conn:
         conn.create_schema()
-    LOGGER.info("Ledger database: %s", "PostgreSQL" if db.database_url() else f"SQLite at {DB}")
+    LOGGER.info("Ledger database: PostgreSQL")
 
 
 def snapshot(conn, scope):
@@ -66,17 +61,17 @@ def snapshot(conn, scope):
         # Each entry carries the customer's running balance after it was saved.
         "entries": [dict(row) for row in conn.execute(f"""
             SELECT id, kind, customer, paise, created_at, removed_at, balance FROM (
-                SELECT {{SEQ}} AS position, id, kind, customer, paise, created_at, removed_at,
-                       CAST({BALANCE_SUM} OVER (PARTITION BY customer_key ORDER BY {{SEQ}}) AS BIGINT) AS balance
+                SELECT seq AS position, id, kind, customer, paise, created_at, removed_at,
+                       CAST({BALANCE_SUM} OVER (PARTITION BY customer_key ORDER BY seq) AS BIGINT) AS balance
                 FROM entries WHERE scope=?
             ) ORDER BY position DESC LIMIT 50
         """, (scope,))],
         # One row per customer, using the latest spelling of the name. Largest dues first. No Walk-in.
         "balances": [dict(row) for row in conn.execute(f"""
             SELECT latest_entry.customer, totals.paise, totals.latest FROM (
-                SELECT customer_key, {BALANCE} AS paise, MAX({{SEQ}}) AS latest
+                SELECT customer_key, {BALANCE} AS paise, MAX(seq) AS latest
                 FROM entries WHERE scope=? AND kind IN ('credit', 'payment') AND removed_at IS NULL GROUP BY customer_key
-            ) AS totals JOIN entries AS latest_entry ON latest_entry.{{SEQ}} = totals.latest
+            ) AS totals JOIN entries AS latest_entry ON latest_entry.seq = totals.latest
             ORDER BY totals.paise DESC, totals.latest DESC LIMIT 100
         """, (scope,))],
         "prices": [dict(row) for row in conn.execute(
@@ -273,7 +268,7 @@ def remove_entry(conn, scope, entry_id=None, recent_only=False):
     else:
         row = conn.execute(
             "SELECT id, kind, customer, paise, created_at FROM entries WHERE scope=? AND removed_at IS NULL "
-            "ORDER BY {SEQ} DESC LIMIT 1", (scope,)).fetchone()
+            "ORDER BY seq DESC LIMIT 1", (scope,)).fetchone()
     if not row:
         raise UserError("There is no entry to remove.")
     if recent_only and datetime.now(timezone.utc) - datetime.fromisoformat(row["created_at"]) > UNDO_WINDOW:
@@ -416,7 +411,7 @@ def run_command(conn, scope, draft, intent, customer, paise):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def send_data(self, status, payload, content_type="application/json; charset=utf-8"):
+    def send_data(self, status, payload, content_type="application/json; charset=utf-8", cookie=None):
         if not isinstance(payload, bytes):
             payload = json.dumps(payload, ensure_ascii=False).encode()
         self.send_response(status)
@@ -424,14 +419,71 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        if cookie is not None:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
         self.wfile.write(payload)
 
-    def scope(self):
-        client = self.headers.get("X-Ledger-Id", "")
-        if not re.fullmatch(r"[a-f0-9]{32}", client):
-            raise UserError("Reload the page to open your ledger.")
-        return f"live:{client}"
+    def account(self, conn):
+        account = auth.current_account(conn, auth.request_token(self.headers))
+        expected = self.headers.get("X-Account-Id")
+        if not account or (expected is not None and expected != account["id"]):
+            raise auth.AuthError("signInRequired", 401)
+        return account
+
+    def send_auth_error(self, error):
+        return self.send_data(error.status, {"errorKey": str(error)})
+
+    def auth_payload(self):
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 4096:
+                raise ValueError
+            payload = json.loads(self.rfile.read(size))
+            if not isinstance(payload, dict):
+                raise ValueError
+        except (ValueError, RecursionError) as exc:
+            raise auth.AuthError("invalidRequest") from exc
+        return payload
+
+    def post_auth(self):
+        payload = self.auth_payload()
+        previous_token = auth.request_token(self.headers)
+        if self.path == "/api/auth/signout":
+            with database() as conn:
+                self.account(conn)
+                auth.end_session(conn, previous_token)
+            return self.send_data(200, {"account": None}, cookie=auth.session_cookie())
+        if self.path == "/api/auth/language":
+            language = auth.language_from(payload)
+            with database() as conn:
+                account = self.account(conn)
+                conn.execute("UPDATE accounts SET language=? WHERE id=?", (language, account["id"]))
+                account["language"] = language
+            return self.send_data(200, {"account": account})
+
+        signup = self.path == "/api/auth/signup"
+        username, password = auth.credentials(payload, signup)
+        auth.check_attempt(self.client_address[0], username)
+        if signup:
+            language = auth.language_from(payload)
+            password_hash = auth.hash_password(password)
+            with database() as conn:
+                account = auth.create_account(conn, username, password_hash, language, payload.get("legacyId"))
+                token = auth.start_session(conn, account["id"], previous_token)
+        else:
+            with database() as conn:
+                row = conn.execute(
+                    "SELECT id, username, language, password_hash FROM accounts WHERE username_key=?",
+                    (username.lower(),),
+                ).fetchone()
+            account = dict(row) if row else None
+            stored = account.pop("password_hash") if account else auth.DUMMY_HASH
+            if not auth.verify_password(password, stored) or account is None:
+                raise auth.AuthError("invalidCredentials", 401)
+            with database() as conn:
+                token = auth.start_session(conn, account["id"], previous_token)
+        self.send_data(201 if signup else 200, {"account": account}, cookie=auth.session_cookie(token))
 
     def do_GET(self):
         if self.path.partition("?")[0] in {"/", "/ledger", "/ledger/"}:
@@ -443,27 +495,27 @@ class Handler(BaseHTTPRequestHandler):
             asset = FRONTEND / self.path[1:]
             if asset.is_file():
                 return self.send_data(200, asset.read_bytes(), ASSET_TYPES[asset.suffix])
+        if self.path == "/api/auth/session":
+            with database() as conn:
+                account = auth.current_account(conn, auth.request_token(self.headers))
+            return self.send_data(200, {"account": account})
         recording = re.fullmatch(r"/api/recordings/([a-f0-9]{32})", self.path)
-        if recording:
+        if recording or self.path == "/api/ledger":
             try:
                 with database() as conn:
-                    found = recordings.audio(conn, self.scope(), recording[1])
-            except UserError as exc:
-                return self.send_data(400, {"error": str(exc)})
+                    scope = auth.ledger_scope(self.account(conn)["id"])
+                    if not recording:
+                        return self.send_data(200, snapshot(conn, scope))
+                    found = recordings.audio(conn, scope, recording[1])
+            except auth.AuthError as exc:
+                return self.send_auth_error(exc)
             if not found:
                 return self.send_data(404, {"error": "Recording not found."})
             return self.send_data(200, found[0], found[1])
-        if self.path == "/api/ledger":
-            try:
-                with database() as conn:
-                    return self.send_data(200, snapshot(conn, self.scope()))
-            except UserError as exc:
-                return self.send_data(400, {"error": str(exc)})
         self.send_data(404, {"error": "Page not found."})
 
     def send_speech(self):
         try:
-            self.scope()
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= 4096:
                 raise ValueError("speech size")
@@ -473,7 +525,7 @@ class Handler(BaseHTTPRequestHandler):
             text, voice = payload.get("text"), payload.get("voice")
             if not isinstance(text, str) or not text.strip() or len(text) > 600 or voice not in ("hi", "en"):
                 raise ValueError("speech text or voice")
-        except (UserError, ValueError):
+        except (ValueError, RecursionError):
             return self.send_data(400, {"error": "Invalid speaker request."})
 
         try:
@@ -484,26 +536,38 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_data(200, audio, "audio/wav")
 
     def do_POST(self):
+        auth_path = self.path in {"/api/auth/signup", "/api/auth/signin", "/api/auth/signout", "/api/auth/language"}
+        removal = re.fullmatch(r"/api/entries/([a-f0-9]{32})/remove", self.path)
+        if not (auth_path or removal or self.path in {"/api/command", "/api/speech"}):
+            return self.send_data(404, {"error": "Page not found."})
+        # Cross-origin forms cannot submit JSON and no API route permits cross-origin fetches.
+        if self.headers.get_content_type() != "application/json":
+            return self.send_auth_error(auth.AuthError("invalidRequest", 415))
+        try:
+            if auth_path:
+                return self.post_auth()
+            with database() as conn:
+                scope = auth.ledger_scope(self.account(conn)["id"])
+        except auth.AuthError as exc:
+            return self.send_auth_error(exc)
         if self.path == "/api/speech":
             return self.send_speech()
-        removal = re.fullmatch(r"/api/entries/([a-f0-9]{32})/remove", self.path)
         if removal:
             try:
-                scope = self.scope()
                 with database() as conn:
                     conn.lock(scope)
                     result = remove_entry(conn, scope, removal[1])
-                    return self.send_data(200, {**snapshot(conn, scope), "result": result})
+                    data = {**snapshot(conn, scope), "result": result}
+                return self.send_data(200, data)
             except UserError as exc:
                 return self.send_data(400, {"error": str(exc)})
+        return self.send_command(scope)
+
+    def send_command(self, scope):
         transcript = ""
         language = None
         clip = (None, None)
-        scope = None
         try:
-            if self.path != "/api/command":
-                return self.send_data(404, {"error": "Page not found."})
-            scope = self.scope()
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= 2_200_000:  # 30 s of WAV plus the compressed clip
                 raise UserError("That recording is too large or empty.")
@@ -536,20 +600,20 @@ class Handler(BaseHTTPRequestHandler):
                 data = {**snapshot(conn, scope), "transcript": transcript, "language": language, "result": result}
             self.send_data(200, data)
         except UserError as exc:
-            if scope and clip[0] is not None and transcript:
+            if clip[0] is not None and transcript:
                 # Keep what was said even when the command failed, for review later (REC-8).
                 with contextlib.suppress(Exception), database() as conn:
                     recordings.record(conn, scope, uuid.uuid4().hex, *clip, transcript, None, None, None, error=str(exc))
             self.send_data(400, {"error": str(exc), "transcript": transcript, "language": language})
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             self.send_data(400, {"error": "Invalid command. Please try again."})
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
-        VOICE.speech.start()
         initialize()
+        VOICE.speech.start()
         LOGGER.info("SraVaani-1.0 and Indic Parler-TTS are ready" if VOICE.speech.tts_enabled else
                     "SraVaani-1.0 is ready. Local TTS is off; the browser speaks replies.")
         host = os.getenv("HOST", "127.0.0.1")

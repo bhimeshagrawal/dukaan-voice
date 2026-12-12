@@ -1,11 +1,17 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import AppHeader from "./components/AppHeader.jsx";
 import LedgerActivity from "./features/ledger/LedgerActivity.jsx";
-import { getSnapshot, subscribe } from "./features/ledger/ledgerStore.js";
+import { setLedgerAccount } from "./features/ledger/ledgerApi.js";
+import { connectLedger, getSnapshot, subscribe } from "./features/ledger/ledgerStore.js";
 import VoiceCommand from "./features/voice/VoiceCommand.jsx";
 import { useLanguage } from "./i18n/LanguageProvider.jsx";
 
-export default function App() {
+export default function App({ account }) {
+  const { id } = account;
+  useEffect(() => {
+    setLedgerAccount(id);
+    void connectLedger();
+  }, [id]);
   const { t } = useLanguage();
   const state = useSyncExternalStore(subscribe, getSnapshot);
   const { ledgerReady, phase, balances, entries, prices } = state;
@@ -15,7 +21,7 @@ export default function App() {
 
   return (
     <>
-      <AppHeader connection={connection} />
+      <AppHeader connection={connection} accountId={id} />
       <main className="workspace">
         <h1>{t("ledgerTitle")}</h1>
         <div className="columns">

@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
+import { requestAccount } from "../features/auth/accountApi.js";
 import { getPreferredLanguage, languages, savePreferredLanguage, translate } from "./messages.js";
 
 const LanguageContext = createContext(null);
@@ -7,8 +8,11 @@ export function useLanguage() {
   return useContext(LanguageContext);
 }
 
-export function LanguageProvider({ ledger = false, children }) {
-  const [language, setLanguage] = useState(getPreferredLanguage);
+export function LanguageProvider({ ledger = false, account, onAccountChange, children }) {
+  const [guestLanguage, setGuestLanguage] = useState(getPreferredLanguage);
+  const [savingLanguage, setSavingLanguage] = useState(false);
+  const [languageError, setLanguageError] = useState("");
+  const language = account?.language ?? guestLanguage;
   const t = (key, values) => translate(language, key, values);
 
   useEffect(() => {
@@ -17,25 +21,43 @@ export function LanguageProvider({ ledger = false, children }) {
     document.title = ledger ? `${title} | DukaanVoice` : `DukaanVoice | ${title}`;
   }, [language, ledger]);
 
-  function selectLanguage(code) {
-    setLanguage(code);
-    savePreferredLanguage(code);
+  async function selectLanguage(code) {
+    setLanguageError("");
+    if (!account) {
+      setGuestLanguage(code);
+      savePreferredLanguage(code);
+      return;
+    }
+    setSavingLanguage(true);
+    try {
+      onAccountChange(await requestAccount("language", { language: code }, account.id));
+    } catch (error) {
+      if (error.messageKey === "signInRequired") window.location.reload();
+      else setLanguageError("languageSaveFailed");
+    } finally {
+      setSavingLanguage(false);
+    }
   }
 
-  return <LanguageContext value={{ language, t, selectLanguage }}>{children}</LanguageContext>;
+  return <LanguageContext value={{ language, t, selectLanguage, savingLanguage, languageError }}>
+    {children}
+  </LanguageContext>;
 }
 
-export function LanguagePicker() {
-  const { language, t, selectLanguage } = useLanguage();
+export function LanguagePicker({ id, disabled = false }) {
+  const { language, t, selectLanguage, savingLanguage, languageError } = useLanguage();
   return (
-    <select className="language-picker" aria-label={t("language")} value={language}
-      onChange={(event) => selectLanguage(event.target.value)}>
-      {Object.entries(languages).map(([code, name]) => <option key={code} value={code} lang={code}>{name}</option>)}
-    </select>
+    <>
+      <select id={id} className="language-picker" aria-label={t("language")} value={language}
+        disabled={disabled || savingLanguage} onChange={(event) => void selectLanguage(event.target.value)}>
+        {Object.entries(languages).map(([code, name]) => <option key={code} value={code} lang={code}>{name}</option>)}
+      </select>
+      {languageError && <small className="account-error" role="alert">{t(languageError)}</small>}
+    </>
   );
 }
 
 export function VoiceExample() {
-  const { language, t } = useLanguage();
-  return <span lang={language === "hi" ? "hi" : "en"}>“{t("example")}”</span>;
+  const { t } = useLanguage();
+  return <span>“{t("example")}”</span>;
 }

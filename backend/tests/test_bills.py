@@ -1,15 +1,12 @@
 """Acceptance tests for spec 01 (multi-item bills) on the Ollama interpreter. Names carry requirement IDs."""
 import json
-import sqlite3
-import tempfile
 import unittest
 from fractions import Fraction
-from pathlib import Path
 from unittest.mock import Mock, patch
 
 from backend import app, bills, commands, local_rules
 from backend.errors import UserError
-from backend.tests import TEST_DATABASE_URL
+from backend.tests import ledger_schema
 
 SCOPE = "live:" + "b" * 32
 REAL_LOCAL_RULES = local_rules.interpret_locally  # Most tests switch the rules off; this keeps the real one.
@@ -36,11 +33,7 @@ DEMO_REPLY = reply("bill", "Ramesh", items=[
 
 class LedgerCase(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        patcher = patch.object(app, "DB", Path(self.tmp.name) / "ledger.sqlite3")
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.addCleanup(self.tmp.cleanup)
+        self.enterContext(ledger_schema())
         app.initialize()
         with app.database() as conn:
             conn.executemany("INSERT INTO prices VALUES (?, ?, ?, ?, ?, '2026-01-01')",
@@ -428,28 +421,8 @@ class NumberTests(unittest.TestCase):
 
 
 class MigrationTests(unittest.TestCase):
-    @unittest.skipIf(TEST_DATABASE_URL, "builds an old SQLite file by hand")
-    def test_p7_existing_database_migrates_and_keeps_entries(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "old.sqlite3"
-            conn = sqlite3.connect(path)
-            conn.executescript("""
-                CREATE TABLE entries (id TEXT PRIMARY KEY, scope TEXT NOT NULL, kind TEXT NOT NULL,
-                    customer TEXT NOT NULL, customer_key TEXT NOT NULL, paise INTEGER NOT NULL, created_at TEXT NOT NULL);
-                CREATE TABLE drafts (scope TEXT PRIMARY KEY, id TEXT NOT NULL, kind TEXT NOT NULL,
-                    customer TEXT NOT NULL, paise INTEGER NOT NULL, correcting INTEGER NOT NULL DEFAULT 0);
-                INSERT INTO entries VALUES ('e1', 'live:x', 'credit', 'Ramesh', 'ramesh', 50000, '2026-01-01');
-            """)
-            conn.commit(); conn.close()
-            with patch.object(app, "DB", path):
-                app.initialize()
-                with app.database() as conn:
-                    self.assertEqual(app.snapshot(conn, "live:x")["balances"][0]["paise"], 50000)
-
-
-    @unittest.skipUnless(TEST_DATABASE_URL, "PostgreSQL only")
     def test_p7_postgres_adds_missing_draft_columns_and_keeps_rows(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(app, "DB", Path(tmp) / "pg-migration.sqlite3"):
+        with ledger_schema():
             with app.database() as conn:
                 conn.raw.execute("""CREATE TABLE drafts (scope TEXT PRIMARY KEY, id TEXT NOT NULL, kind TEXT NOT NULL,
                     customer TEXT NOT NULL, paise BIGINT NOT NULL, correcting INTEGER NOT NULL DEFAULT 0)""")

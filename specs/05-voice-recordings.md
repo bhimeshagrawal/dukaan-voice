@@ -29,7 +29,7 @@ Ledger                                   Needs review (2)
 | REC-1 | MUST | Every live voice command that reaches the server with valid audio is saved: the audio, transcript (if any), interpreted intent, outcome, error message (if any), time, and the draft or entry it belongs to. Invalid audio (too short, too long, unreadable) is not saved. |
 | REC-2 | MUST | The browser sends its original compressed recording (`audio/webm` or `audio/mp4`, as produced by MediaRecorder) alongside the WAV used for transcription. The server stores the compressed clip, which is about 20× smaller than WAV. If no compressed clip is sent, the server stores the WAV. |
 | REC-3 | MUST | Stored clips are at most 512 KB and one of `audio/webm`, `audio/ogg`, `audio/mp4` or `audio/wav`. Anything else is not stored (the command itself still runs). |
-| REC-4 | MUST | Recordings are stored in SQLite, in the same ledger scope as the entries, so backups and the "fresh ledger" reset cover them. |
+| REC-4 | MUST | Recordings are stored in PostgreSQL, in the same ledger scope as the entries, so backups and the "fresh ledger" reset cover them. |
 
 ### Linking to entries
 | ID | Level | Requirement |
@@ -134,7 +134,7 @@ CREATE TABLE customer_links (
 
 ## Size estimate
 
-A typical 4-second command is about 8–15 KB as Opus/WebM. At 200 commands a day for 30 days, a shop stores about 50–90 MB, which is fine for SQLite on a laptop or small server.
+A typical 4-second command is about 8–15 KB as Opus/WebM. At 200 commands a day for 30 days, a shop stores about 50–90 MB of audio.
 
 ## Acceptance tests
 

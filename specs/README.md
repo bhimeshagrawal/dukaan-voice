@@ -31,7 +31,7 @@ These are what make DukaanVoice trustworthy. A spec that breaks one needs an exp
 | P4 | **Exact money.** Store money as integer paise. Round only at clearly defined points (see each spec). |
 | P5 | **Common phrases work without the AI.** The phrases in each spec's demo script resolve locally where practical, so the demo survives Groq rate limits. |
 | P6 | **Works without a key.** Every feature has a Sample-mode path that runs without `GROQ_API_KEY`. |
-| P7 | **Existing ledgers keep working.** Schema changes migrate existing SQLite files in place, without data loss. |
+| P7 | **Existing ledgers keep working.** Schema changes migrate existing PostgreSQL tables in place, without data loss. |
 | P8 | **History is never silently rewritten.** Removing an entry marks it as removed and keeps it visible. |
 
 ## Conventions

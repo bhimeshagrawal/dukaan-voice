@@ -3,6 +3,7 @@ import io
 import json
 import unittest
 import wave
+from contextlib import nullcontext
 from email.message import Message
 from unittest.mock import patch
 
@@ -33,8 +34,10 @@ class SpeechTests(unittest.TestCase):
         handler.rfile = io.BytesIO(body)
         handler.headers = Message()
         handler.headers["Content-Length"] = str(len(body))
-        handler.headers["X-Ledger-Id"] = "a" * 32
-        with patch.object(app.VOICE.speech.tts, "request", return_value={"audio": "YXVkaW8="}) as synthesize, \
+        handler.headers["Content-Type"] = "application/json"
+        with patch.object(app, "database", return_value=nullcontext()), \
+                patch.object(handler, "account", return_value={"id": "a" * 32}), \
+                patch.object(app.VOICE.speech.tts, "request", return_value={"audio": "YXVkaW8="}) as synthesize, \
                 patch.object(handler, "send_data") as response:
             handler.do_POST()
         synthesize.assert_called_once_with(text="क्या यह सही है?", language="hi")

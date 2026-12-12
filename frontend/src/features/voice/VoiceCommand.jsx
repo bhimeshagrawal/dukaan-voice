@@ -47,15 +47,12 @@ function CommandResponse({ result, error = false, draft = null, playingId = null
       {!error && result?.kind === "draft" && draft?.items ? <BillTable draft={draft} /> : null}
       {result?.transcript ? <span>{t("heard", { transcript: result.transcript })}</span> : null}
       {latest ? <PlayButton id={latest} playingId={playingId} /> : null}
-      {result?.detail && !showEnglishError ? (
-        <details><summary>{t("errorDetails")}</summary><span lang="en">{result.detail}</span></details>
-      ) : null}
     </div>
   );
 }
 
 export default function VoiceCommand({ state, visible, busy }) {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const { phase, draft, conversationActive, speakerWarning, response, commandError } = state;
   const offline = phase === "offline";
   const panel = useRef(null);
@@ -63,7 +60,7 @@ export default function VoiceCommand({ state, visible, busy }) {
   const instruction = activePhases.has(phase) ? t(phase) : speakerWarning ? t("speakerWarning") :
     draft?.pricingItem ? t("sayRate", { item: draft.pricingItem }) :
       t(draft ? "replyToDraft" : "sayCommand");
-  const showExample = phase === "idle" && !draft && !speakerWarning && !response && !commandError;
+  const showExample = (language === "hi" || language === "en") && phase === "idle" && !draft && !speakerWarning && !response && !commandError;
 
   useLayoutEffect(() => {
     if (!restoreFocus.current || (busy && !offline)) return;

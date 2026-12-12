@@ -1,0 +1,113 @@
+import json
+import threading
+import unittest
+from datetime import datetime, timezone
+from http.client import HTTPConnection
+from http.cookies import SimpleCookie
+from http.server import ThreadingHTTPServer
+from unittest.mock import patch
+
+from backend import app, auth, recordings
+from backend.tests import ledger_schema
+
+PASSWORD = "a long shop password"
+LEGACY = "a" * 32
+
+
+class AccountTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(ledger_schema())
+        self.enterContext(patch.dict(auth.ATTEMPTS, clear=True))
+        app.initialize()
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
+        self.addCleanup(self.server.server_close)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.shutdown)
+
+    def request(self, path, payload=None, cookie=None, headers=None):
+        headers = dict(headers or {})
+        if cookie:
+            headers["Cookie"] = cookie
+        body = None
+        if payload is not None:
+            body = json.dumps(payload)
+            headers.setdefault("Content-Type", "application/json")
+        connection = HTTPConnection(*self.server.server_address, timeout=5)
+        try:
+            connection.request("GET" if body is None else "POST", path, body, headers)
+            response = connection.getresponse()
+            body = response.read()
+            if response.getheader("Content-Type", "").startswith("application/json"):
+                body = json.loads(body)
+            return response.status, body, response.getheader("Set-Cookie")
+        finally:
+            connection.close()
+
+    def session_cookie(self, header):
+        return SimpleCookie(header)[auth.COOKIE_NAME].OutputString(attrs=[])
+
+    def signup(self, username, **kwargs):
+        return self.request("/api/auth/signup", {"username": username, "password": PASSWORD, "language": "hi", **kwargs})
+
+    def test_session_lifecycle_and_language_follow_the_account(self):
+        self.assertEqual(self.request("/api/auth/session")[1], {"account": None})
+        status, body, cookie = self.signup("Ramesh")
+        self.assertEqual(status, 201)
+        account = body["account"]
+        self.assertEqual(account, {"id": account["id"], "username": "Ramesh", "language": "hi"})
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("SameSite=Strict", cookie)
+        token = self.session_cookie(cookie)
+        with app.database() as conn:
+            stored = conn.execute("SELECT password_hash FROM accounts WHERE id=?", (account["id"],)).fetchone()
+            self.assertNotEqual(stored["password_hash"], PASSWORD)
+        self.assertEqual(self.signup("rAmEsH")[0], 409)
+        self.assertEqual(self.request("/api/auth/language", {"language": []}, token)[0], 400)
+        self.assertEqual(self.request("/api/auth/language", {"language": "ta"}, token)[1]["account"]["language"], "ta")
+        self.assertEqual(self.request("/api/auth/signout", {}, token)[0], 200)
+        self.assertEqual(self.request("/api/ledger", cookie=token)[0], 401)
+        self.assertEqual(self.request("/api/auth/session", cookie=token)[1], {"account": None})
+        self.assertEqual(self.request("/api/auth/signin", {"username": "ramesh", "password": "the wrong password"})[0], 401)
+        status, body, cookie = self.request("/api/auth/signin", {"username": "ramesh", "password": PASSWORD})
+        self.assertEqual((status, body["account"]["language"]), (200, "ta"))
+        token = self.session_cookie(cookie)
+        with app.database() as conn:
+            conn.execute("UPDATE sessions SET expires_at=0")
+        self.assertEqual(self.request("/api/ledger", cookie=token)[0], 401)
+
+    def test_existing_ledger_moves_to_one_account_and_all_ledger_routes_require_sessions(self):
+        scope = "live:" + LEGACY
+        entry_id, clip_id = "b" * 32, "c" * 32
+        now = datetime.now(timezone.utc).isoformat()
+        with app.database() as conn:
+            conn.execute("INSERT INTO entries (id,scope,kind,customer,customer_key,paise,created_at) VALUES (?,?,?,?,?,?,?)",
+                         (entry_id, scope, "credit", "Ramesh", "ramesh", 500, now))
+            conn.execute("INSERT INTO prices VALUES (?, 'rice', 'Rice', 'kg', 500, ?)", (scope, now))
+            app.run_command(conn, scope, None, "credit", "Meera", 300)
+            recordings.record(conn, scope, clip_id, b"clip", "audio/webm", "Ramesh", None, None, {"kind": "saved", "entry_id": entry_id})
+        remove_path = f"/api/entries/{entry_id}/remove"
+        clip_path = f"/api/recordings/{clip_id}"
+        for path, payload in (("/api/ledger", None), (clip_path, None), ("/api/command", {}),
+                              ("/api/speech", {}), (remove_path, {}), ("/api/auth/language", {"language": "te"})):
+            with self.subTest(path=path):
+                self.assertEqual(self.request(path, payload, headers={"X-Ledger-Id": LEGACY})[0], 401)
+        self.assertEqual(self.request("/api/auth/signup", {}, headers={"Content-Type": "text/plain"})[0], 415)
+        status, body, cookie = self.signup("first-shop", legacyId=LEGACY)
+        self.assertEqual(status, 201)
+        first = self.session_cookie(cookie)
+        ledger = self.request("/api/ledger", cookie=first)[1]
+        self.assertEqual((ledger["entries"][0]["id"], ledger["prices"][0]["name"], ledger["draft"]["customer"]),
+                         (entry_id, "Rice", "Meera"))
+        self.assertEqual(ledger["entries"][0]["recordings"][0]["id"], clip_id)
+        self.assertEqual(self.request(clip_path, cookie=first)[:2], (200, b"clip"))
+
+        status, _, cookie = self.signup("second-shop", legacyId=LEGACY, language="te")
+        self.assertEqual(status, 201)
+        second = self.session_cookie(cookie)
+        self.assertEqual(self.request("/api/ledger", cookie=second)[1], {
+            "entries": [], "balances": [], "prices": [], "draft": None,
+        })
+        self.assertEqual(self.request(clip_path, cookie=second)[0], 404)
+        self.assertEqual(self.request(remove_path, {}, second)[0], 400)
+        self.assertEqual(self.request("/api/ledger", cookie=second, headers={"X-Account-Id": body["account"]["id"]})[0], 401)
+        self.assertEqual(self.request(remove_path, {}, first)[0], 200)

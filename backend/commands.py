@@ -18,6 +18,7 @@ else:
 
 
 LOGGER = logging.getLogger("dukaanvoice")
+PARAM_MODEL = "hf.co/arunmcops/Param-1-7B-GGUF:Q4_K_M"
 CUSTOMER_INTENTS = {"credit", "payment", "balance", "settle", "customer"}
 AMOUNT_INTENTS = {"credit", "payment", "amount"}
 NEW_INTENTS = ("credit", "payment", "balance", "settle", "bill", "cash_sale", "set_rate", "unknown")
@@ -437,18 +438,26 @@ class CommandInterpreter:
 class OllamaCommandModel:
     def __init__(self):
         self.ollama_url = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
-        self.ollama_model = os.getenv("OLLAMA_MODEL", "qwen3:8b")
+        self.ollama_model = os.getenv("OLLAMA_MODEL", PARAM_MODEL)
 
     def extract(self, messages, schema, num_predict=128):
-        body = json.dumps({
+        payload = {
             "model": self.ollama_model,
-            "messages": messages,
             "format": schema,
             "stream": False,
-            "think": False,
             "options": {"temperature": 0, "num_ctx": 4096, "num_batch": 128, "num_predict": num_predict, "use_mmap": True},
-        }).encode()
-        request = urllib.request.Request(f"{self.ollama_url}/api/chat", body, {"Content-Type": "application/json"})
+        }
+        # The Param GGUF has no chat template, and Ollama's chat fallback fails to initialize its JSON grammar.
+        raw_completion = self.ollama_model == PARAM_MODEL
+        if raw_completion:
+            endpoint = "generate"
+            prompt = f"{messages[0]['content']}\n\nInput: {messages[1]['content']}\nOutput:"
+            payload.update(prompt=prompt, raw=True)
+        else:
+            endpoint = "chat"
+            payload.update(messages=messages, think=False)
+        body = json.dumps(payload).encode()
+        request = urllib.request.Request(f"{self.ollama_url}/api/{endpoint}", body, {"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(request, timeout=90) as response:
                 reply = json.load(response)
@@ -463,4 +472,6 @@ class OllamaCommandModel:
             raise UserError("Could not reach the local command model. Check that Ollama is running.") from exc
         if not isinstance(reply, dict) or reply.get("done_reason") != "stop" or reply.get("done") is not True:
             raise ValueError("incomplete response")
+        if raw_completion:
+            return reply["response"]
         return reply["message"]["content"]

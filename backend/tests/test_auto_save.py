@@ -1,25 +1,20 @@
 """Auto-save flow: entries are saved as soon as they are understood, checked by ear, and undone if wrong."""
 import os
-import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from email.message import Message
-from pathlib import Path
 from unittest.mock import patch
 
 from backend import app, bills, local_rules, recordings
 from backend.errors import UserError
+from backend.tests import ledger_schema
 
-SCOPE = "live:" + "f" * 32
+SCOPE = "account:" + "f" * 32
 
 
 class AutoSaveTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        patcher = patch.object(app, "DB", Path(self.tmp.name) / "ledger.sqlite3")
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.addCleanup(self.tmp.cleanup)
+        self.enterContext(ledger_schema())
         app.initialize()
         with app.database() as conn:
             conn.execute("INSERT INTO prices VALUES (?, 'aloo', 'Aloo', 'kg', 500, '2026-01-01')", (SCOPE,))
@@ -102,8 +97,9 @@ class AutoSaveTests(unittest.TestCase):
         handler = app.Handler.__new__(app.Handler)
         handler.path = path
         handler.headers = Message()
-        handler.headers["X-Ledger-Id"] = ledger
-        with patch.object(handler, "send_data") as sent:
+        handler.headers["Content-Type"] = "application/json"
+        with patch.object(handler, "account", return_value={"id": ledger}), \
+                patch.object(handler, "send_data") as sent:
             handler.do_POST()
         return sent.call_args.args[:2]
 
