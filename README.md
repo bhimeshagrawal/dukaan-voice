@@ -21,7 +21,8 @@ Keep number normalization immediately before TTS tokenization. Spell out amounts
 Speak a whole order, for example "Ramesh 2 kilo chawal, 1 kilo arhar dal aur 2 packet doodh le gaya". The command model lists the items it heard. The server prices them from the shop's rate chart, converts units (g → kg, dozen → pieces) and computes every total in [backend/bills.py](backend/bills.py). Any quantity or rate the model returns that wasn't spoken is refused.
 
 - **New item:** the app asks "Sabun: what is the rate?" and remembers the answer once the bill is confirmed.
-- **Set a rate directly:** "Chawal ka rate 65 rupaye kilo", confirmed with a spoken yes.
+- **Set a rate directly:** "Chawal ka rate 65 rupaye kilo", or announce today's price: "aloo 5rs kilo k hisab se aaj bechunga", "aaj tamatar 40 rupaye kilo". Confirmed with a spoken yes.
+- **Rates learn themselves:** a rate said inside an order, or given when the app asks, is saved once that bill is confirmed and used for every later bill.
 - **Edit before confirming:** "dal do kilo", "chawal 65 ka", "Parle-G hatao", "aur 1 sabun", or round off with "320 kar do".
 - **Cash sales:** "…cash mein" records the sale without changing any balance.
 
@@ -58,3 +59,21 @@ TEST_DATABASE_URL=postgresql://dukaanvoice:<password>@127.0.0.1:5432/dukaanvoice
 ```
 
 The app listens on `127.0.0.1` by default. Set `HOST` only inside a container whose port is published to localhost, as `compose.yaml` does.
+
+## Saved recordings
+
+Every voice command is saved with what was heard, in the ledger database (the `commands` table), so the shopkeeper can check it:
+
+- **Before confirming:** the read-back card has **▶ Hear what you said**, which plays the latest recording for the pending entry.
+- **Afterwards:** each saved entry has **▶ Play recording**, which plays the original command. Every command for that entry (the order, any "nahi" and corrections, and the "haan") stays linked to it.
+- Failed commands are kept too, for review later.
+
+The browser's compressed recording is stored (Opus/WebM in Chrome, about 2 KB a second), and the WAV is used only if no compressed clip arrives. Recordings are served only to the ledger that made them. Audio is deleted after `RECORDING_RETENTION_DAYS` (default 30); entries and transcripts stay. Set `SAVE_RECORDINGS=off` to stop saving.
+
+## Saving and undo
+
+Entries save **as soon as they're understood**: there's no "haan" for each one. The app says "बही में दर्ज हो गया" and shows the entry with **▶ Play recording**, so the shopkeeper can hear exactly what they said.
+
+- **Wrong entry?** Say "pichli entry hatao" (or "nahi, ye galat hai" within 10 minutes), or tap **Remove** on it. It stays in the list, struck through, and stops counting in every balance.
+- **Unknown rate:** a bill still asks "Sabun: what is the rate?" once, then saves.
+- `AUTO_SAVE=off` brings back the read-back and spoken yes before every entry.

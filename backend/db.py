@@ -33,6 +33,11 @@ CREATE TABLE IF NOT EXISTS entry_items (
     unit_paise BIGINT, price_unit TEXT, line_paise BIGINT NOT NULL,
     PRIMARY KEY (entry_id, position)
 );
+CREATE TABLE IF NOT EXISTS commands (
+    id TEXT PRIMARY KEY, scope TEXT NOT NULL, created_at TEXT NOT NULL,
+    audio BYTEA, mime TEXT, transcript TEXT, outcome TEXT NOT NULL, error TEXT, entry_id TEXT
+);
+CREATE INDEX IF NOT EXISTS commands_scope_entry ON commands(scope, entry_id);
 """
 
 SQLITE_SCHEMA = """
@@ -58,10 +63,17 @@ CREATE TABLE IF NOT EXISTS entry_items (
     unit_paise INTEGER, price_unit TEXT, line_paise INTEGER NOT NULL,
     PRIMARY KEY (entry_id, position)
 );
+CREATE TABLE IF NOT EXISTS commands (
+    id TEXT PRIMARY KEY, scope TEXT NOT NULL, created_at TEXT NOT NULL,
+    audio BLOB, mime TEXT, transcript TEXT, outcome TEXT NOT NULL, error TEXT, entry_id TEXT
+);
+CREATE INDEX IF NOT EXISTS commands_scope_entry ON commands(scope, entry_id);
 """
 
 # Columns added after the first release, created on start for existing databases (P7).
-DRAFT_COLUMNS = {"items": "TEXT", "pricing": "INTEGER", "rate_unit": "TEXT"}
+DRAFT_COLUMNS = {"items": "TEXT", "pricing": "INTEGER", "rate_unit": "TEXT", "command_ids": "TEXT"}
+# Undo marks an entry removed instead of deleting it (spec 02, P8).
+ENTRY_COLUMNS = {"removed_at": "TEXT"}
 
 
 def database_url():
@@ -106,14 +118,16 @@ class Connection:
     def create_schema(self):
         if self.postgres:
             self.raw.execute(POSTGRES_SCHEMA)
-            for name, kind in DRAFT_COLUMNS.items():
-                self.raw.execute(f"ALTER TABLE drafts ADD COLUMN IF NOT EXISTS {name} {kind}")
+            for table, columns in (("drafts", DRAFT_COLUMNS), ("entries", ENTRY_COLUMNS)):
+                for name, kind in columns.items():
+                    self.raw.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {name} {kind}")
             return
         self.raw.executescript(SQLITE_SCHEMA)
-        existing = {row["name"] for row in self.raw.execute("PRAGMA table_info(drafts)")}
-        for name, kind in DRAFT_COLUMNS.items():
-            if name not in existing:
-                self.raw.execute(f"ALTER TABLE drafts ADD COLUMN {name} {kind}")
+        for table, columns in (("drafts", DRAFT_COLUMNS), ("entries", ENTRY_COLUMNS)):
+            existing = {row["name"] for row in self.raw.execute(f"PRAGMA table_info({table})")}
+            for name, kind in columns.items():
+                if name not in existing:
+                    self.raw.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
 
 @contextlib.contextmanager

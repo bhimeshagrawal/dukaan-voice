@@ -140,6 +140,15 @@ class OrderTests(LedgerCase):
         _, ledger = self.say("Ramesh 2 kilo chawal aur 1 packet doodh le gaya", json.dumps(raw))
         self.assertEqual([(i["name"], i["paise"]) for i in ledger["draft"]["items"]], [("Chawal", 12000), ("Doodh", 3000)])
 
+    def test_bill_6_model_quantities_written_as_words_are_read_and_still_checked(self):
+        transcript = "Ramesh do kilo chawal aur paanch kilo aloo le gaya"
+        _, ledger = self.say(transcript, reply("bill", "Ramesh", items=[
+            item("chawal", "do", "kg"), item("aloo", "paanch kilo", "kg")]))
+        self.assertEqual([i["quantity"] for i in ledger["draft"]["items"]], [2, 5])
+        self.say("cancel")
+        with self.assertRaisesRegex(UserError, "can't match"):
+            self.say("Ramesh do kilo chawal le gaya", reply("bill", "Ramesh", items=[item("chawal", "sixty", "kg")]))
+
     def test_bill_7_rounds_half_up_per_line(self):
         self.assertEqual(bills.line_total(bills.new_line("Jeera", Fraction(1, 3), "kg", 10000)), 3333)
         self.assertEqual(bills.line_total(bills.new_line("Jeera", Fraction(5, 1000), "kg", 10000)), 50)
@@ -270,6 +279,23 @@ class RateTests(LedgerCase):
         self.say("haan")
         self.assertIn({"name": "Sabun", "unit": "pc", "paise": 4000}, self.ledger()["prices"])
 
+    def test_bill_12_announced_rate_is_used_by_the_next_bill(self):
+        with patch.object(commands.local_rules, "interpret_locally", REAL_LOCAL_RULES):
+            result, ledger = self.say("aloo 5rs kilo k hisab se aaj bechunga")
+            self.assertEqual((ledger["draft"]["kind"], ledger["draft"]["paise"]), ("rate", 500))
+            self.say("haan")
+            _, ledger = self.say("Ramesh 4 kilo aloo le gaya")
+        self.assertEqual(ledger["draft"]["paise"], 2000)
+
+    def test_bill_9_conversational_order_is_priced_from_the_rate_chart(self):
+        with patch.object(commands.local_rules, "interpret_locally", REAL_LOCAL_RULES):
+            self.say("aaj aloo 5 rupaye kilo"); self.say("haan")
+            result, ledger = self.say("रिया दुकान पे आई है उसको आलू दिया पांच किलो धार पे")
+        draft = ledger["draft"]
+        self.assertEqual((result["kind"], draft["customer"], draft["paise"]), ("readback", "Riya", 2500))
+        self.assertEqual([(i["name"], i["quantity"], i["unit"]) for i in draft["items"]], [("Aloo", 5, "kg")])
+        self.model.extract.assert_not_called()
+
     def test_bill_12_unspoken_rate_is_refused(self):
         with self.assertRaisesRegex(UserError, "can't match"):
             self.say("Chawal ka rate saath rupaye kilo", reply("set_rate", rupees="70", item_text="Chawal", unit="kg"))
@@ -303,6 +329,42 @@ class LocalRulesTests(unittest.TestCase):
     def test_order_with_rates_after_items(self):
         _, _, value = self.local("Bhimesh 5 kilo chawal 60 rupaye kilo wala aur 4 kilo gehun 30 rupaye kilo wala le gaya")
         self.assertEqual([(l["name"], l["unit_paise"]) for l in value["lines"]], [("Chawal", 6000), ("Gehun", 3000)])
+
+    def test_quantity_after_the_verb_and_english_numbers_in_hindi_script(self):
+        intent, customer, value = self.local(
+            "रमेश सिक्स्टी रुपीस किलो में आलू ले गया है पाँच किलो और दस रुपये किलो के हिसाब से मिर्ची ले गया है दो किलो",
+            names=("Ramesh",), items=())
+        self.assertEqual((intent, customer), ("bill", "Ramesh"))
+        self.assertEqual([(l["name"], l["quantity_milli"], l["unit_paise"]) for l in value["lines"]],
+                         [("Aloo", 5_000_000, 6000), ("Mirchi", 2_000_000, 1000)])
+
+    def test_visit_lead_pronoun_and_udhaar_tail(self):
+        for text in ("रिया दुकान पे आई है उसको आलू दिया पांच किलो धार पे", "Riya ko aloo diya paanch kilo udhaar pe",
+                     "रिया को पांच किलो आलू दिया"):
+            with self.subTest(text=text):
+                intent, customer, value = self.local(text, names=(), items=("Aloo",))
+                self.assertEqual((intent, customer, [(l["name"], l["quantity_milli"]) for l in value["lines"]]),
+                                 ("bill", "Riya", [("Aloo", 5_000_000)]))
+        self.assertEqual(self.local("Ramesh ko 500 ka udhaar diya"), ("credit", "Ramesh", 50000))
+
+    def test_english_number_words(self):
+        self.assertEqual(bills.parse_price_answer("sixty rupees kilo"), (6000, "kg"))
+        self.assertIn(65, bills.spoken_numbers("sixty five rupees"))
+
+    def test_bill_12_price_announcements_set_the_rate(self):
+        for text, name, paise, unit in [
+            ("aloo 5rs kilo k hisab se aaj bechunga", "Aloo", 500, "kg"),
+            ("आज आलू पाँच रुपये किलो के हिसाब से बेचूंगा", "Aloo", 500, "kg"),
+            ("aaj tamatar 40 rupaye kilo", "Tamatar", 4000, "kg"),
+            ("pyaz 30 ka kilo chal raha hai", "Pyaz", 3000, "kg"),
+            ("aaj se doodh 32 rupaye packet milega", "Doodh", 3200, "pc"),
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(self.local(text), ("set_rate", name, {"paise": paise, "unit": unit}))
+
+    def test_bill_12_sales_and_payments_are_not_price_announcements(self):
+        self.assertEqual(self.local("Ramesh 5 kilo aloo le gaya")[0], "bill")
+        self.assertEqual(self.local("Ramesh 500 de gaya")[0], "payment")
 
     def test_names_in_hindi_script_get_stable_latin_spelling(self):
         self.assertEqual([local_rules.transliterate(n) for n in ("भीमेश", "रमेश", "सुनीता", "महेश")],

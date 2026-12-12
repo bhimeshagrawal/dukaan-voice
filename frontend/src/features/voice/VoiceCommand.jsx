@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { lineDetail, money } from "../ledger/format.js";
-import { connectLedger, toggleConversation } from "../ledger/ledgerStore.js";
+import { connectLedger, playRecording, toggleConversation } from "../ledger/ledgerStore.js";
 import Microphone from "./Microphone.jsx";
 
 const phaseMessages = {
@@ -30,12 +30,24 @@ function BillTable({ draft }) {
   );
 }
 
-function CommandResponse({ result, error = false, draft = null }) {
+export function PlayButton({ id, playingId, label = "Hear what you said" }) {
+  const playing = playingId === id;
+  return (
+    <button type="button" className="play" aria-pressed={playing} onClick={() => void playRecording(id)}>
+      <span aria-hidden="true">{playing ? "■" : "▶"}</span> {playing ? "Stop" : label}
+    </button>
+  );
+}
+
+function CommandResponse({ result, error = false, draft = null, playingId = null }) {
+  // On the read-back, replay the latest thing said for this entry before confirming (REC-7).
+  const latest = error ? null : result?.kind === "draft" ? draft?.recordings?.at(-1) : result?.recordingId;
   return (
     <div className="response" role={error ? "alert" : "status"} data-kind={result?.kind} hidden={!result}>
       <strong>{result?.message}</strong>
       {!error && result?.kind === "draft" && draft?.items ? <BillTable draft={draft} /> : null}
       {result?.transcript ? <span>Heard “{result.transcript}”</span> : null}
+      {latest ? <PlayButton id={latest} playingId={playingId} /> : null}
     </div>
   );
 }
@@ -47,7 +59,8 @@ export default function VoiceCommand({ state, visible, busy }) {
   const restoreFocus = useRef(false);
   const instruction = phaseMessages[phase] ?? (speakerWarning ||
     (draft?.pricingItem ? `Tap and say the rate of ${draft.pricingItem}.` :
-      draft ? "Tap and reply to the pending entry." : "Tap the mic and speak in Hindi, Hinglish, or English."));
+      draft ? "Tap and reply to the pending entry." :
+        "Tap the mic and speak. Entries save right away: tap ▶ to check, or Remove to undo."));
 
   useLayoutEffect(() => {
     if (!restoreFocus.current || (busy && !offline)) return;
@@ -69,7 +82,7 @@ export default function VoiceCommand({ state, visible, busy }) {
           hidden={offline}>
           {instruction}
         </p>
-        <CommandResponse result={response} draft={draft} />
+        <CommandResponse result={response} draft={draft} playingId={state.playingId} />
         <CommandResponse result={commandError} error />
         {offline ? <button id="retry" className="action primary" type="button" onClick={retry}>Retry connection</button> : null}
       </div>

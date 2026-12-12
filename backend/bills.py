@@ -62,13 +62,29 @@ try:
 except ImportError:  # pragma: no cover - the dependency is in backend/requirements.txt
     pass
 
+# English number words, as spoken and as speech-to-text writes them in Devanagari ("सिक्स्टी" = sixty).
+_ENGLISH_ONES = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+    "वन": 1, "टू": 2, "थ्री": 3, "फोर": 4, "फ़ोर": 4, "फाइव": 5, "फ़ाइव": 5, "सिक्स": 6, "सेवन": 7, "एट": 8, "नाइन": 9,
+}
+_ENGLISH_TENS = {
+    "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
+    "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+    "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+    "टेन": 10, "ट्वेंटी": 20, "ट्वेन्टी": 20, "थर्टी": 30, "फोर्टी": 40, "फ़ोर्टी": 40, "फिफ्टी": 50, "फ़िफ़्टी": 50,
+    "सिक्स्टी": 60, "सिक्सटी": 60, "सेवेंटी": 70, "सेवनटी": 70, "एटी": 80, "एइटी": 80, "नाइंटी": 90, "नाइन्टी": 90,
+}
+QUANTITY_WORDS.update(_ENGLISH_ONES)
+NUMBER_WORDS.update(_ENGLISH_TENS)
+
 # "paav" is a quarter kilo on its own ("paav bhar jeera").
 PAAV_WORDS = {"paav", "pav", "pao", "पाव"}
 QTY_WORD_PATTERN = "|".join(sorted(map(re.escape, QUANTITY_WORDS), key=len, reverse=True))
 QTY_PATTERN = r"\d+(?:\.\d+)?|" + QTY_WORD_PATTERN
 # Python's \b fails after Devanagari vowel signs (दो, किलो), so word ends are checked explicitly.
 END = r"(?=[\s,.]|$)"
-NUMBER_UNITS = {"sau": 100, "सौ": 100, "hazaar": 1000, "hazar": 1000, "हजार": 1000, "हज़ार": 1000}
+NUMBER_UNITS = {"sau": 100, "सौ": 100, "hazaar": 1000, "hazar": 1000, "हजार": 1000, "हज़ार": 1000,
+                "hundred": 100, "हंड्रेड": 100, "thousand": 1000, "थाउजेंड": 1000, "थाउज़ेंड": 1000}
 _WORDS = "|".join(sorted(map(re.escape, {**QUANTITY_WORDS, **NUMBER_WORDS}), key=len, reverse=True))
 _UNITS = "|".join(map(re.escape, NUMBER_UNITS))
 # A rupee figure as digits or words: "60", "saath", "dedh sau", "do hazaar".
@@ -87,7 +103,7 @@ def parse_number(text):
         return None if count is None else Fraction(count) * NUMBER_UNITS[words[-1]]
     return None
 
-RUPEES = r"(?:rs\.?|₹|rupaye|rupay|rupees?|रुपये|रुपए|रुपया)"
+RUPEES = r"(?:rs\.?|₹|rupaye|rupay|rupees?|रुपये|रुपए|रुपया|रुपीस|रुपीज़|रुपीज|रूपीस)"
 SEPARATOR = re.compile(r"\s*(?:,|\band\b|\baur\b|और|&)\s*", re.IGNORECASE)
 # Verbs for a credit bill (customer took goods) or the shopkeeper giving goods.
 TOOK_AWAY = r"(?:le(?: ?ka?r|ke)? (?:gaya|gayi|gaye|gya|gyi|gye)|lai (?:gaen|gaye|gayi|gawa|gaya)|ले(?: ?कर|के)? (?:गया|गई|गयी|गए|गये))"
@@ -242,7 +258,7 @@ ITEM_PLAIN = re.compile(r"(?P<name>[^\d,]+)", re.IGNORECASE)
 
 RATE_FIRST = re.compile(
     rf"(?P<price>{NUMBER})\s*{RUPEES}?\s*(?:(?:per|prati|ek|प्रति|एक)\s+)?(?P<punit>{UNIT_PATTERN})\s+"
-    rf"(?:ke hisaab se|ke hisab se|ke bhav se|के हिसाब से|के भाव से|wala|wali|wale|वाला|वाली|वाले)\s+(?P<rest>.+)",
+    rf"(?:ke hisaab se|ke hisab se|ke bhav se|के हिसाब से|के भाव से|wala|wali|wale|वाला|वाली|वाले|mein|me|में)\s+(?P<rest>.+)",
     re.IGNORECASE,
 )
 
@@ -288,7 +304,7 @@ def parse_item(text, allow_plain=False):
         return line
     if allow_plain:
         match = ITEM_PLAIN.fullmatch(text)
-        if match and any(c.isalpha() for c in match["name"]):
+        if match and any(c.isalpha() for c in match["name"]) and plausible_name(match["name"]):
             return new_line(match["name"], 1, "pc")
     return None
 
@@ -318,9 +334,81 @@ BILL_COMMANDS = (
 )
 
 
+CLAUSE_VERB = re.compile(rf"\s+(?P<verb>{TOOK_AWAY}|{GAVE})(?:\s+(?:hai|है|tha|था))?\s+", re.IGNORECASE)
+GAVE_VERB = re.compile(rf"^{GAVE}$", re.IGNORECASE)
+# "Riya dukaan pe aayi hai, usko …": the name comes first, then a pronoun stands in for it.
+VISIT_LEAD = re.compile(
+    r"^(?P<customer>[^\d,]+?)\s+(?:dukaan|dukan|दुकान)\s+(?:pe|par|पे|पर)\s+(?:aayi|aaya|aaye|ayi|aya|आई|आया|आए|आयी)"
+    r"(?:\s+(?:hai|है|thi|tha|थी|था))?\s*,?\s+(?:aur\s+|और\s+)?(?:usko|use|unko|unhe|उसको|उसे|उनको|उन्हें)\s+(?P<rest>.+)$",
+    re.IGNORECASE)
+# Credit markers at the end: "udhaar pe", "उधार में", and "धार पे" (उधार with the first syllable lost).
+CREDIT_TAIL = re.compile(r"\s*,?\s+(?:udhaar|udhar|उधार|धार)(?:\s+(?:pe|par|mein|me|में|पे|पर))?\s*$", re.IGNORECASE)
+
+
+def normalize_order(phrase):
+    """Rewrite conversational orders into the shapes the parser reads."""
+    match = VISIT_LEAD.match(phrase)
+    if match:
+        phrase = f"{match['customer']} ko {match['rest']}"
+    return CREDIT_TAIL.sub("", phrase)
+TRAILING_QUANTITY = re.compile(rf"^(?P<qty>(?:{QTY_PATTERN}|{'|'.join(PAAV_WORDS)}){END}(?:\s*(?:{UNIT_PATTERN}){END})?)(?P<rest>.*)$",
+                               re.IGNORECASE)
+RATE_LEAD = re.compile(
+    rf"^(?P<rate>(?:{NUMBER})\s*{RUPEES}?\s*(?:(?:per|prati|ek|प्रति|एक)\s+)?(?:{UNIT_PATTERN})\s+"
+    rf"(?:ke hisaab se|ke hisab se|ke bhav se|के हिसाब से|के भाव से|wala|wali|wale|वाला|वाली|वाले|mein|me|में)\s+)(?P<item>.+)$",
+    re.IGNORECASE,
+)
+
+
+def reorder_trailing_quantities(phrase):
+    """'Ramesh sixty rupees kilo mein aloo le gaya hai paanch kilo aur ...' ->
+    'Ramesh sixty rupees kilo mein paanch kilo aloo aur ... le gaya'. None if the phrase isn't shaped like that."""
+    pieces = CLAUSE_VERB.split(phrase + " ")  # split keeps the matched verb at odd positions
+    if len(pieces) < 3:
+        return None
+    verbs = pieces[1::2]
+    gave = all(GAVE_VERB.match(verb) for verb in verbs)
+    if not gave and any(GAVE_VERB.match(verb) for verb in verbs):
+        return None  # Mixed "diya" and "le gaya" in one order: leave it to the model.
+    verb = "diya" if gave else "le gaya"
+    clauses = []
+    head = pieces[0]
+    for piece in pieces[2::2]:
+        match = TRAILING_QUANTITY.match(piece.strip())
+        if not match:
+            return None
+        qty, rest = match["qty"], match["rest"].strip(" ,")
+        clauses.append((head, qty))
+        joiner = re.match(r"^(?:,\s*)?(?:aur|और|and)\s+(?P<next>.+)$", rest, re.IGNORECASE)
+        if rest and not joiner:
+            return None
+        head = joiner["next"] if joiner else ""
+    if head:
+        return None
+    parts = []
+    for index, (body, qty) in enumerate(clauses):
+        customer = ""
+        if index == 0:
+            ko = re.match(r"^(?P<customer>[^\d,]+?)\s+(?:ko|को)\s+(?P<body>.+)$", body, re.IGNORECASE) if gave else None
+            lead = ko or re.match(rf"^(?P<customer>[^\d,]+?)\s+(?=(?:{NUMBER}|\d))", body, re.IGNORECASE)
+            if not lead:
+                return None
+            customer = f"{lead['customer']} ko" if ko else lead["customer"]
+            body = ko["body"] if ko else body[lead.end():]
+        rate = RATE_LEAD.match(body)
+        part = f"{rate['rate']}{qty} {rate['item']}" if rate else f"{qty} {body}"
+        parts.append(f"{customer} {part}".strip() if customer else part)
+    return " aur ".join(parts) + f" {verb}"
+
+
 def parse_bill_command(phrase):
     """Return (kind, customer_phrase_or_None, lines) for a local bill, or None (BILL-1, BILL-24)."""
-    phrase = number_key(phrase)
+    phrase = normalize_order(number_key(phrase))
+    reordered = reorder_trailing_quantities(phrase)
+    if reordered:
+        result = parse_bill_command(reordered)
+        if result:
+            return result
     for pattern in BILL_COMMANDS:
         match = pattern.fullmatch(phrase)
         if not match:
@@ -511,12 +599,30 @@ RATE_COMMANDS = (
 )
 
 
+# Today's price, announced without a sale: "aloo 5rs kilo k hisab se aaj bechunga",
+# "आज आलू पाँच रुपये किलो के हिसाब से बेचूंगा", "aaj tamatar 40 rupaye kilo", "pyaz 30 ka kilo chal raha hai".
+TODAY = r"(?:aaj|aj|आज)(?:\s+(?:se|से))?"
+SELLING = (
+    r"(?:bechunga|bechungi|bechenge|bechega|bechegi|bikega|bikegi|bikenge|milega|milegi|milenge|dunga|dungi|denge|"
+    r"chal raha hai|chal rahi hai|chalega|chalegi|hai|hain|rahega|rahegi|"
+    r"बेचूंगा|बेचूँगा|बेचूंगी|बेचेंगे|बेचेगा|बिकेगा|बिकेगी|बिकेंगे|मिलेगा|मिलेगी|मिलेंगे|दूंगा|दूँगा|देंगे|"
+    r"चल रहा है|चल रही है|चलेगा|चलेगी|है|हैं|रहेगा|रहेगी)"
+)
+PRICE_ANNOUNCEMENT = re.compile(
+    rf"(?:{TODAY}\s+)?(?P<name>[^\d,]+?)\s+(?:{TODAY}\s+)?(?:(?:ka|का|ki|की)\s+)?"
+    rf"(?:(?:rate|daam|dam|bhav|bhaav|keemat|रेट|दाम|भाव|कीमत)\s+)?"
+    rf"(?P<price>{NUMBER})\s*{RUPEES}?\s*(?:(?:ka|का|ki|की|per|prati|ek|प्रति|एक)\s+)?(?P<unit>{UNIT_PATTERN})"
+    rf"(?:\s+(?:k|ke|ka|के|का)\s+(?:hisab|hisaab|हिसाब)\s+(?:se|से))?(?:\s+{TODAY})?(?:\s+{SELLING})*",
+    re.IGNORECASE,
+)
+
+
 def parse_rate_command(phrase):
     """Return (item_name, paise, unit_or_None) for a direct rate update, or None."""
     phrase = number_key(" ".join(phrase.split())).strip(" .?!।")
-    for pattern in RATE_COMMANDS:
+    for pattern in (*RATE_COMMANDS, PRICE_ANNOUNCEMENT):
         match = pattern.fullmatch(phrase)
-        if match and any(c.isalpha() for c in match["name"]):
+        if match and any(c.isalpha() for c in match["name"]) and plausible_name(match["name"]):
             price = parse_number(match["price"])
             if not price:
                 return None

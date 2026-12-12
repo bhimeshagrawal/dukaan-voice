@@ -49,7 +49,7 @@ Ramesh · udhaar
 | BILL-9 | MUST | Price source, in order: (1) price spoken in this order, (2) the shop's price list, (3) ask the owner. |
 | BILL-10 | MUST | If any line has no price, the draft enters **pricing mode** and asks for one item at a time: "Chawal ka rate kya hai?" The owner answers "60 rupaye kilo" or "60". A bare number is the price per pricing unit of the line: per kg for weights, per litre for volumes, per dozen for dozens, otherwise per piece. After all prices are known, the normal read-back follows. |
 | BILL-11 | MUST | Prices learned or spoken in a bill are saved to the price list **only when the bill is confirmed**. Cancelling a bill learns nothing. |
-| BILL-12 | SHOULD | The owner can set a price outside a bill: "chawal ka rate 60 rupaye kilo". This is a direct update with a read-back and confirmation, because it affects future bills. |
+| BILL-12 | SHOULD | The owner can set a price outside a bill: "chawal ka rate 60 rupaye kilo", or announce today's price: "aloo 5rs kilo k hisab se aaj bechunga", "aaj tamatar 40 rupaye kilo", "pyaz 30 ka kilo chal raha hai". This is a direct update with a read-back and confirmation, because it affects future bills. |
 | BILL-13 | SHOULD | During read-back, "total 320 kar do" or "320 kar do" records a round-off line equal to the difference (−₹10). It is shown and stored as "Round-off". It is limited to ±10% of the item total, and refused otherwise. |
 
 ### Read-back and corrections

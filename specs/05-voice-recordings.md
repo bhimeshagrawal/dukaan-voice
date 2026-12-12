@@ -1,6 +1,6 @@
 # Spec 05 · Saved voice recordings
 
-**Status:** Approved · **Depends on:** 01 (entries with items), 02 (undo read-back), 03 (statement message carries the customer link)
+**Status:** Partly implemented (REC-1 to REC-8, REC-14, REC-15, REC-17, REC-18) · **Depends on:** 01 (entries with items), 02 (undo read-back), 03 (statement message carries the customer link)
 
 ## Problem
 

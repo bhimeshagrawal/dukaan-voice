@@ -232,3 +232,18 @@ h1 { font-size: clamp(2rem, 4vw, 2.5rem); font-weight: 650; letter-spacing: -.02
 .entry-lines { margin: 4px 0 0; padding-inline-start: 16px; font-size: .875rem; color: var(--muted); }
 .entry-lines li { display: list-item; border: 0; padding: 0; }
 .rates summary { font-weight: 650; }
+
+/* Saved recordings (spec 05) */
+.play { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 6px 12px; border: 1px solid var(--outline);
+  border-radius: 999px; background: var(--surface); color: var(--primary); font-size: .875rem; font-weight: 600; }
+.play:hover { background: var(--surface-tint); }
+.play[aria-pressed="true"] { background: var(--surface-tint); }
+.ledger-group li .play { margin-top: 6px; padding: 3px 10px; font-size: .8125rem; }
+
+/* Auto-save: check by ear, undo with Remove */
+.entry-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.remove { margin-top: 6px; padding: 3px 10px; border: 1px solid var(--outline); border-radius: 999px; background: var(--surface);
+  color: var(--error); font-size: .8125rem; font-weight: 600; }
+.remove:hover { background: var(--error-surface); }
+.ledger-group li.removed strong, .ledger-group li.removed .entry-amount { text-decoration: line-through; color: var(--muted); }
+.response[data-kind="removed"] { border-color: transparent; background: var(--surface-muted); }

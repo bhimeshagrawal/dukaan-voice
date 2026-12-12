@@ -12,10 +12,10 @@ These specs define the features we are building for the hackathon finale. We wor
 | # | Spec | Status | Demo moment |
 |---|---|---|---|
 | 01 | [Multi-item bills with price memory](01-multi-item-bills.md) | Implemented | "Ramesh 2 kilo chawal, 1 kilo dal aur 2 doodh le gaya" → itemized bill with a total |
-| 02 | [Undo the last entry](02-undo-last-entry.md) | Approved | "Pichli entry hatao" → entry removed, balance restored |
+| 02 | [Undo the last entry](02-undo-last-entry.md) | Implemented (voice and tap) | "Pichli entry hatao" → entry removed, balance restored |
 | 03 | [WhatsApp statement](03-whatsapp-statement.md) | Approved | "Ramesh ko hisaab bhejo" → itemized dues ready to send on WhatsApp |
 | 04 | [Spoken daily summary](04-daily-summary.md) | Approved | "Aaj ka hisaab" → today's totals and the top dues, spoken aloud |
-| 05 | [Saved voice recordings](05-voice-recordings.md) | Approved | Tap an entry → hear exactly what was said; failed commands wait in "Needs review"; customers open a private link to see and hear their own entries |
+| 05 | [Saved voice recordings](05-voice-recordings.md) | Partly implemented | Tap an entry → hear exactly what was said; failed commands wait in "Needs review"; customers open a private link to see and hear their own entries |
 
 Build order: **01 → 02 → 05 → 04 → 03**. Spec 03's customer link (WA-15) is built with spec 05. Spec 01 changes the data model that the others read. Spec 05 changes the command pipeline, so it goes in before the read-only features. Spec 03 depends on the item lines from spec 01 to be impressive.
 
@@ -25,7 +25,7 @@ These are what make DukaanVoice trustworthy. A spec that breaks one needs an exp
 
 | ID | Principle |
 |---|---|
-| P1 | **No money moves without a spoken yes.** Anything that changes the ledger goes through a draft and a read-back. |
+| P1 | **Every entry can be checked and undone.** *Changed 12 Dec 2026:* entries now save as soon as they're understood (no spoken yes, `AUTO_SAVE=on`). Each one carries the shopkeeper's own recording, and a wrong entry is removed by voice ("pichli entry hatao") or a Remove tap. A bill with an unknown rate still asks for it first. `AUTO_SAVE=off` restores the read-back and yes. |
 | P2 | **The AI never does arithmetic.** The model extracts what was said. The server computes every total, balance and conversion. |
 | P3 | **Refuse instead of guessing.** Missing or conflicting values produce a clear "please repeat", never an invented value. |
 | P4 | **Exact money.** Store money as integer paise. Round only at clearly defined points (see each spec). |

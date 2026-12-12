@@ -1,3 +1,12 @@
+// The browser's own compressed recording (Opus/WebM or AAC/MP4), saved so the shopkeeper can replay it.
+export async function clipPayload(blob) {
+  if (!blob?.size || blob.size > 512 * 1024) return null;
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return { data: btoa(binary), mime: blob.type || "audio/webm" };
+}
+
 export async function encodeWav(blob) {
   const decoder = new AudioContext();
   let source;

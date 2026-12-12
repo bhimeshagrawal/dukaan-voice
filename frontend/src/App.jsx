@@ -21,7 +21,8 @@ export default function App() {
         </div>
         <div className="columns">
           <VoiceCommand state={state} visible={visible} busy={busy} />
-          <LedgerActivity balances={balances} entries={entries} prices={prices} visible={visible} offline={phase === "offline"} />
+          <LedgerActivity balances={balances} entries={entries} prices={prices} visible={visible} offline={phase === "offline"}
+            playingId={state.playingId} />
         </div>
       </main>
     </>

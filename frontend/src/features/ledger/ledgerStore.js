@@ -1,7 +1,7 @@
 import { playAudio } from "../voice/playback.js";
-import { encodeWav, recordTurn } from "../voice/recording.js";
+import { clipPayload, encodeWav, recordTurn } from "../voice/recording.js";
 import { balanceText, money, unitLabel } from "./format.js";
-import { requestLedger, requestSpeech } from "./ledgerApi.js";
+import { requestLedger, requestRecording, requestSpeech } from "./ledgerApi.js";
 
 const spokenAmount = new Intl.NumberFormat("hi-IN-u-nu-latn");
 
@@ -30,7 +30,7 @@ export function getSnapshot() {
 
 function publish() {
   snapshot = {
-    phase, ledgerReady, draft, entries, balances, prices, response, commandError,
+    phase, ledgerReady, draft, entries, balances, prices, response, commandError, playingId: playing?.id ?? null,
     conversationActive: Boolean(conversation), speakerWarning,
   };
   for (const listener of listeners) listener();
@@ -74,8 +74,8 @@ async function playReply(reply, session) {
   return browserSpeak(text, language, signal);
 }
 
-function show(message, transcript = "", kind = "", hindi = "", english = message) {
-  response = { message, transcript, kind };
+function show(message, transcript = "", kind = "", hindi = "", english = message, recordingId = null) {
+  response = { message, transcript, kind, recordingId };
   return hindi ? { hindi, english } : null;
 }
 
@@ -149,7 +149,59 @@ async function loadLedger() {
   prices = data.prices ?? [];
 }
 
-async function submit(audio, session) {
+let playing = null;  // { id, audio, url } for the recording being replayed
+
+// Replay a saved voice command (spec 05). Tapping the same one again stops it.
+export async function playRecording(id) {
+  const same = playing?.id === id;
+  if (playing) {
+    playing.audio.pause();
+    URL.revokeObjectURL(playing.url);
+    playing = null;
+    publish();
+  }
+  if (same) return;
+  try {
+    const url = URL.createObjectURL(await requestRecording(id));
+    const audio = new Audio(url);
+    playing = { id, audio, url };
+    audio.onended = () => {
+      if (playing?.id !== id) return;
+      URL.revokeObjectURL(url);
+      playing = null;
+      publish();
+    };
+    publish();
+    await audio.play();
+  } catch (error) {
+    playing = null;
+    showError(error);
+    publish();
+  }
+}
+
+// Tap "Remove" on an entry: it is struck through and stops counting in balances (spec 02).
+export async function removeEntry(entry) {
+  if (!window.confirm(`Remove ${kindLabelFor(entry)} · ${entry.customer} · ${money(entry.paise)}?`)) return;
+  try {
+    const data = await requestLedger(`/api/entries/${entry.id}/remove`, { payload: {} });
+    draft = data.draft;
+    entries = data.entries;
+    balances = data.balances;
+    prices = data.prices ?? [];
+    show(`Removed · ${entry.customer} · ${money(entry.paise)}`, "", "removed");
+    commandError = null;
+  } catch (error) {
+    showError(error);
+  }
+  publish();
+}
+
+function kindLabelFor(entry) {
+  return { credit: "credit sale", payment: "payment", cash_sale: "cash sale" }[entry.kind] ?? "entry";
+}
+
+async function submit(audio, session, clip = null) {
   phase = "processing";
   commandError = null;
   if (!draft) response = null;
@@ -157,7 +209,7 @@ async function submit(audio, session) {
   let reply;
   try {
     const data = await requestLedger("/api/command", {
-      payload: { audio, draftId: draft?.id ?? null },
+      payload: { audio, clip, draftId: draft?.id ?? null },
       timeout: 180_000,
     });
     setReplyLanguage(session, data.language);
@@ -175,7 +227,8 @@ async function submit(audio, session) {
     } else if (kind === "saved" && entries[0]?.kind === "cash_sale") {
       const entry = entries[0];
       reply = show(`Saved cash sale · ${entry.customer} · ${money(entry.paise)}`, data.transcript, kind,
-        "कैश बिल सेव हो गया।", `Saved a cash sale of ${spokenAmount.format(entry.paise / 100)} rupees.`);
+        "कैश बिल सेव हो गया।", `Saved a cash sale of ${spokenAmount.format(entry.paise / 100)} rupees.`,
+        entry.recordings?.[0]?.id ?? null);
     } else if (kind === "saved") {
       const entry = entries[0];
       const amount = spokenAmount.format(Math.abs(entry.balance) / 100);
@@ -185,7 +238,12 @@ async function submit(audio, session) {
         entry.balance < 0 ? `${amount} rupees were paid in advance.` : "The balance is settled.";
       reply = show(`Saved · ${entry.customer} · ${money(entry.paise)} · ${balanceText(entry.balance)}`,
         data.transcript, kind, `बही में दर्ज हो गया। ${entry.customer} ${balance}`,
-        `Saved ${spokenAmount.format(entry.paise / 100)} rupees for ${entry.customer}. ${englishBalance}`);
+        `Saved ${spokenAmount.format(entry.paise / 100)} rupees for ${entry.customer}. ${englishBalance}`,
+        entry.recordings?.[0]?.id ?? null);
+    } else if (kind === "removed") {
+      const removed = data.result.entry;
+      reply = show(`Removed · ${removed.customer} · ${money(removed.paise)}. Say it again if needed.`, data.transcript, kind,
+        "पिछली एंट्री हटा दी।", `Removed the last entry for ${removed.customer}.`);
     } else if (kind === "cancelled") {
       reply = show("Pending entry cancelled.", data.transcript, kind, "लेन-देन रद्द कर दिया गया।");
     } else if (kind === "balance") {
@@ -260,9 +318,9 @@ function listen(session) {
       phase = "preparing";
       publish();
       try {
-        const audio = await encodeWav(blob);
+        const [audio, clip] = await Promise.all([encodeWav(blob), clipPayload(blob).catch(() => null)]);
         if (conversation !== session) return;
-        await submit(audio, session);
+        await submit(audio, session, clip);
         // One turn per tap, as before: the mic stays off until the shopkeeper taps again.
         if (conversation === session) stopConversation();
       } catch {

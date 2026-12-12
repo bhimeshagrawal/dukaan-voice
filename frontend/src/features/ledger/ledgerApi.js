@@ -28,6 +28,14 @@ export async function requestLedger(path, { payload, timeout = 8_000 } = {}) {
   return data;
 }
 
+// A saved voice command for this ledger (spec 05). The browser can't add ledger headers to <audio>,
+// so the recording is fetched here and played from a blob URL.
+export async function requestRecording(id) {
+  const response = await fetch(`/api/recordings/${id}`, { headers: ledgerHeaders(), signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) throw new Error("That recording is no longer available.");
+  return response.blob();
+}
+
 export async function requestSpeech(text, voice, signal) {
   const response = await fetch("/api/speech", {
     method: "POST",

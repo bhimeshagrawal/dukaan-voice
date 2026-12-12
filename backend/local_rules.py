@@ -225,11 +225,26 @@ REJECTION_ONLY = re.compile(
     r"नहीं|नही|ना|जी|भाई|ये|यह|तो|बिल्कुल|गलत|ग़लत|है|सही)\s*)+$", re.IGNORECASE)
 
 
+# "pichli entry hatao" and the ways speech-to-text spells it: हटाओ often comes back as हताओ.
+UNDO = re.compile(
+    r"^(?:(?:pichli|pichhli|pichla|last|aakhri|akhri|पिछली|पिछला|आखिरी|आख़िरी|लास्ट)\s+"
+    r"(?:(?:entry|wali|waali|vali|एंट्री|एन्ट्री|इंट्री|एंट्री|वाली|वाला)\s+)?"
+    r"(?:hatao|hata do|hatado|hataiye|hata|cancel karo|cancel|mita do|mitao|delete karo|delete|"
+    r"ह[टत]ाओ|ह[टत]ा दो|ह[टत]ाइए|ह[टत]ा|मिटा दो|मिटाओ|कैंसल करो|कैंसल|डिलीट करो)"
+    r"|undo|undo karo|remove last entry|delete last entry|galti ho gayi|गलती हो गई|ग़लती हो गई|गलती हो गयी)$",
+    re.IGNORECASE)
+
+
 def interpret_locally(transcript, draft, names=(), items=()):
     """Return (intent, customer, value) for a phrase the rules understand, else None."""
     phrase = " ".join(unicodedata.normalize("NFKC", transcript).split()).strip(" .!?।,")
     if not phrase:
         return None
+    if UNDO.fullmatch(phrase):
+        return "undo", None, {"recent_only": False}
+    if not draft and REJECTION.match(phrase) and REJECTION_ONLY.fullmatch(phrase.replace(",", " ")):
+        # With auto-save, "nahi, ye galat hai" right after an entry removes it.
+        return "undo", None, {"recent_only": True}
     if draft and REJECTION.match(phrase) and REJECTION_ONLY.fullmatch(phrase.replace(",", " ")):
         return "no", None, None
     if draft and draft.get("items"):

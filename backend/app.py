@@ -5,20 +5,21 @@ import logging
 import os
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from fractions import Fraction
 
 if __package__:
-    from . import bills, db
+    from . import bills, db, recordings
     from .commands import CommandInterpreter, OllamaCommandModel, customer_key
     from .errors import UserError
     from .voice import Voice
 else:
     import bills
     import db
+    import recordings
     from commands import CommandInterpreter, OllamaCommandModel, customer_key
     from errors import UserError
     from voice import Voice
@@ -31,7 +32,8 @@ LOGGER = logging.getLogger("dukaanvoice")
 
 BILL_EDITS = {"edit_item", "remove_item", "add_item", "set_price", "round_off", "to_credit", "to_cash"}
 # Only credit and payment move a balance; cash sales never do (BILL-26).
-BALANCE_SUM = "SUM(CASE kind WHEN 'credit' THEN paise WHEN 'payment' THEN -paise ELSE 0 END)"
+BALANCE_SUM = ("SUM(CASE WHEN removed_at IS NOT NULL THEN 0 WHEN kind='credit' THEN paise "
+               "WHEN kind='payment' THEN -paise ELSE 0 END)")
 BALANCE = f"CAST({BALANCE_SUM} AS BIGINT)"
 
 VOICE = Voice()
@@ -63,8 +65,8 @@ def snapshot(conn, scope):
     data = {
         # Each entry carries the customer's running balance after it was saved.
         "entries": [dict(row) for row in conn.execute(f"""
-            SELECT id, kind, customer, paise, created_at, balance FROM (
-                SELECT {{SEQ}} AS position, id, kind, customer, paise, created_at,
+            SELECT id, kind, customer, paise, created_at, removed_at, balance FROM (
+                SELECT {{SEQ}} AS position, id, kind, customer, paise, created_at, removed_at,
                        CAST({BALANCE_SUM} OVER (PARTITION BY customer_key ORDER BY {{SEQ}}) AS BIGINT) AS balance
                 FROM entries WHERE scope=?
             ) ORDER BY position DESC LIMIT 50
@@ -73,7 +75,7 @@ def snapshot(conn, scope):
         "balances": [dict(row) for row in conn.execute(f"""
             SELECT latest_entry.customer, totals.paise, totals.latest FROM (
                 SELECT customer_key, {BALANCE} AS paise, MAX({{SEQ}}) AS latest
-                FROM entries WHERE scope=? AND kind IN ('credit', 'payment') GROUP BY customer_key
+                FROM entries WHERE scope=? AND kind IN ('credit', 'payment') AND removed_at IS NULL GROUP BY customer_key
             ) AS totals JOIN entries AS latest_entry ON latest_entry.{{SEQ}} = totals.latest
             ORDER BY totals.paise DESC, totals.latest DESC LIMIT 100
         """, (scope,))],
@@ -82,6 +84,9 @@ def snapshot(conn, scope):
         )],
         "draft": client_draft(get_draft(conn, scope)),
     }
+    if data["draft"]:
+        # What the shopkeeper said for this pending entry, so they can listen before confirming (REC-7).
+        data["draft"]["recordings"] = recordings.with_audio(conn, scope, recordings.draft_commands(get_draft(conn, scope)))
     lines = {}
     ids = [entry["id"] for entry in data["entries"]]
     if ids:
@@ -89,8 +94,10 @@ def snapshot(conn, scope):
             f"SELECT * FROM entry_items WHERE entry_id IN ({','.join('?' * len(ids))}) ORDER BY entry_id, position", ids,
         ):
             lines.setdefault(row["entry_id"], []).append(client_line(dict(row)))
+    spoken = recordings.for_entries(conn, scope, ids)
     for entry in data["entries"]:
         entry["items"] = lines.get(entry["id"], [])
+        entry["recordings"] = spoken.get(entry["id"], [])
     return data
 
 
@@ -120,14 +127,14 @@ def client_draft(draft):
 def outstanding(conn, scope, customer):
     row = conn.execute(f"""
         SELECT COUNT(*) AS count, COALESCE({BALANCE}, 0) AS paise
-        FROM entries WHERE scope=? AND customer_key=? AND kind IN ('credit', 'payment')
+        FROM entries WHERE scope=? AND customer_key=? AND kind IN ('credit', 'payment') AND removed_at IS NULL
     """, (scope, customer_key(customer))).fetchone()
     return row["paise"], bool(row["count"])
 
 
 def get_draft(conn, scope):
     row = conn.execute(
-        "SELECT id, kind, customer, paise, correcting, items, pricing, rate_unit FROM drafts WHERE scope=?", (scope,),
+        "SELECT id, kind, customer, paise, correcting, items, pricing, rate_unit, command_ids FROM drafts WHERE scope=?", (scope,),
     ).fetchone()
     if not row:
         return None
@@ -249,6 +256,49 @@ def save_bill(conn, scope, draft):
     conn.execute("DELETE FROM drafts WHERE scope=?", (scope,))
 
 
+UNDO_WINDOW = timedelta(minutes=10)
+
+
+def auto_save():
+    """AUTO_SAVE=off brings back the read-back and spoken yes before every entry."""
+    return os.getenv("AUTO_SAVE", "on").strip().casefold() not in {"off", "0", "false", "no"}
+
+
+def remove_entry(conn, scope, entry_id=None, recent_only=False):
+    """Mark an entry removed (spec 02). It stays listed, struck through, and stops counting in balances."""
+    if entry_id:
+        row = conn.execute(
+            "SELECT id, kind, customer, paise, created_at FROM entries WHERE scope=? AND id=? AND removed_at IS NULL",
+            (scope, entry_id)).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT id, kind, customer, paise, created_at FROM entries WHERE scope=? AND removed_at IS NULL "
+            "ORDER BY {SEQ} DESC LIMIT 1", (scope,)).fetchone()
+    if not row:
+        raise UserError("There is no entry to remove.")
+    if recent_only and datetime.now(timezone.utc) - datetime.fromisoformat(row["created_at"]) > UNDO_WINDOW:
+        raise UserError("Say “pichli entry hatao” to remove the last entry, or tap Remove on it.")
+    conn.execute("UPDATE entries SET removed_at=? WHERE scope=? AND id=?",
+                 (datetime.now(timezone.utc).isoformat(), scope, row["id"]))
+    return {"kind": "removed", "entry": dict(row)}
+
+
+def apply_command(conn, scope, draft, intent, customer, value):
+    """run_command, then save straight away when auto-save is on (the shopkeeper checks the ledger and
+    the recording instead of saying yes). A bill waiting for an unknown rate still asks for it first."""
+    if intent == "undo" and not draft:
+        return remove_entry(conn, scope, recent_only=bool(value and value.get("recent_only")))
+    if intent == "undo":
+        intent = "cancel"
+    result = run_command(conn, scope, draft, intent, customer, value)
+    pending = get_draft(conn, scope)
+    if auto_save() and result.get("kind") == "readback" and pending and not pending["correcting"] \
+            and pending.get("pricing") is None:
+        saved = run_command(conn, scope, pending, "yes", None, None)
+        return {**saved, "auto": True}
+    return result
+
+
 def same_person(heard, pending):
     """Same customer, or a name one or two sounds away (a likely mishearing)."""
     a, b = customer_key(heard), customer_key(pending)
@@ -278,7 +328,7 @@ def run_command(conn, scope, draft, intent, customer, paise):
             if draft.get("pricing") is not None:
                 raise UserError(f"Tell me the rate of {draft['items'][draft['pricing']]['name']} first, or say cancel.")
             save_bill(conn, scope, draft)
-            return {"kind": "saved"}
+            return {"kind": "saved", "entry_id": draft["id"]}
         if intent == "customer" and customer_key(customer) == customer_key(draft["customer"]):
             intent = None  # Repeating the same name is not a correction; fall through to the hint below.
         if intent in BILL_EDITS or intent == "customer":
@@ -325,7 +375,7 @@ def run_command(conn, scope, draft, intent, customer, paise):
                 draft["paise"], datetime.now(timezone.utc).isoformat(),
             ))
             conn.execute("DELETE FROM drafts WHERE scope=?", (scope,))
-            return {"kind": "saved"}
+            return {"kind": "saved", "entry_id": draft["id"]}
         raise UserError("Say yes (haan) to confirm, no (nahi) to correct, or cancel." if not draft["correcting"]
                         else "Say the corrected amount or customer name, or say cancel.")
     if intent == "bill":
@@ -393,6 +443,16 @@ class Handler(BaseHTTPRequestHandler):
             asset = FRONTEND / self.path[1:]
             if asset.is_file():
                 return self.send_data(200, asset.read_bytes(), ASSET_TYPES[asset.suffix])
+        recording = re.fullmatch(r"/api/recordings/([a-f0-9]{32})", self.path)
+        if recording:
+            try:
+                with database() as conn:
+                    found = recordings.audio(conn, self.scope(), recording[1])
+            except UserError as exc:
+                return self.send_data(400, {"error": str(exc)})
+            if not found:
+                return self.send_data(404, {"error": "Recording not found."})
+            return self.send_data(200, found[0], found[1])
         if self.path == "/api/ledger":
             try:
                 with database() as conn:
@@ -426,18 +486,31 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path == "/api/speech":
             return self.send_speech()
+        removal = re.fullmatch(r"/api/entries/([a-f0-9]{32})/remove", self.path)
+        if removal:
+            try:
+                scope = self.scope()
+                with database() as conn:
+                    conn.lock(scope)
+                    result = remove_entry(conn, scope, removal[1])
+                    return self.send_data(200, {**snapshot(conn, scope), "result": result})
+            except UserError as exc:
+                return self.send_data(400, {"error": str(exc)})
         transcript = ""
         language = None
+        clip = (None, None)
+        scope = None
         try:
             if self.path != "/api/command":
                 return self.send_data(404, {"error": "Page not found."})
             scope = self.scope()
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 1_300_000:
+            if not 0 < size <= 2_200_000:  # 30 s of WAV plus the compressed clip
                 raise UserError("That recording is too large or empty.")
             payload = json.loads(self.rfile.read(size))
             if not isinstance(payload, dict):
                 raise UserError("Invalid command.")
+            clip = recordings.audio_from_payload(payload)
             with database() as conn:
                 draft = get_draft(conn, scope)
                 names = [row["customer"] for row in conn.execute(
@@ -457,10 +530,16 @@ class Handler(BaseHTTPRequestHandler):
                 conn.lock(scope)
                 if get_draft(conn, scope) != draft:
                     raise UserError("Your pending entry changed. Review the current ledger and try again.")
-                result = run_command(conn, scope, draft, intent, customer, paise)
+                result = apply_command(conn, scope, draft, intent, customer, paise)
+                recordings.record(conn, scope, uuid.uuid4().hex, *clip, transcript, draft, get_draft(conn, scope), result)
+                recordings.purge_expired(conn)
                 data = {**snapshot(conn, scope), "transcript": transcript, "language": language, "result": result}
             self.send_data(200, data)
         except UserError as exc:
+            if scope and clip[0] is not None and transcript:
+                # Keep what was said even when the command failed, for review later (REC-8).
+                with contextlib.suppress(Exception), database() as conn:
+                    recordings.record(conn, scope, uuid.uuid4().hex, *clip, transcript, None, None, None, error=str(exc))
             self.send_data(400, {"error": str(exc), "transcript": transcript, "language": language})
         except (ValueError, TypeError):
             self.send_data(400, {"error": "Invalid command. Please try again."})

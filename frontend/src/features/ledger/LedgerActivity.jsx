@@ -1,4 +1,6 @@
 import { balanceText, formatEntryTime, kindLabels, lineDetail, money, unitLabel } from "./format.js";
+import { PlayButton } from "../voice/VoiceCommand.jsx";
+import { removeEntry } from "./ledgerStore.js";
 
 function EmptyLedger() {
   return (
@@ -27,7 +29,7 @@ function EntryItems({ items }) {
   );
 }
 
-export default function LedgerActivity({ balances, entries, prices = [], visible, offline }) {
+export default function LedgerActivity({ balances, entries, prices = [], visible, offline, playingId = null }) {
   return (
     <section className="panel ledger" aria-labelledby="ledger-heading">
       <h2 id="ledger-heading">Ledger activity</h2>
@@ -56,13 +58,22 @@ export default function LedgerActivity({ balances, entries, prices = [], visible
               const items = entry.items ?? [];
               const count = items.filter((line) => line.name !== "Round-off").length;
               const cash = entry.kind === "cash_sale";
+              const removed = Boolean(entry.removed_at);
               return (
-                <li key={entry.id}>
+                <li key={entry.id} className={removed ? "removed" : undefined}>
                   <div>
                     <strong>{entry.customer}</strong>
                     <small>{kindLabels[entry.kind] ?? entry.kind}{count ? ` · ${count} item${count === 1 ? "" : "s"}` : ""} · {formatEntryTime(entry.created_at)}
-                      {cash ? "" : ` · Balance: ${balanceText(entry.balance)}`}</small>
+                      {removed ? " · Removed" : cash ? "" : ` · Balance: ${balanceText(entry.balance)}`}</small>
                     <EntryItems items={items} />
+                    <div className="entry-actions">
+                      {entry.recordings?.length ? (
+                        <PlayButton id={entry.recordings[0].id} playingId={playingId} label="Play recording" />
+                      ) : null}
+                      {removed ? null : (
+                        <button type="button" className="remove" onClick={() => void removeEntry(entry)}>Remove</button>
+                      )}
+                    </div>
                   </div>
                   <strong className="entry-amount">{{ credit: "+", payment: "−" }[entry.kind] ?? ""}{money(entry.paise)}</strong>
                 </li>

@@ -108,6 +108,8 @@ BILL_TASK = """- bill: the customer took several items, or items with quantities
 - set_rate: the shopkeeper states one item's price without a sale ("chawal ka rate 60 rupaye kilo").
   Fill item_text, item, rupees and unit.
 - Use credit, not bill, when only a total amount is given without item names.
+- Goods given or taken with a quantity but no money amount are always a bill with items; the shop's rate
+  chart supplies the prices. "Riya ko aloo diya paanch kilo udhaar pe" is bill with Aloo 5 kg.
 For each item, copy name_text exactly as spoken, without the quantity or unit, and set name to the same item in Latin script, using a
 known item name when it is clearly the same item. Copy quantity and unit as spoken: 2 kilo -> 2 kg,
 250 gram -> 250 g, aadha kilo -> 0.5 kg, paav -> 0.25 kg, 1 darjan -> 1 dozen, packet or piece -> pc.
@@ -212,9 +214,21 @@ def resolve_item(transcript, spoken, transliterated, items):
 
 
 def decimal_text(value, error):
-    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,3})?", value):
+    """A model number: "2" or "0.5", or words like "दो" / "सिक्स्टी" / "5 kilo" (still checked as spoken)."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+        value = str(value)
+    if not isinstance(value, str):
         raise UserError(error)
-    return Fraction(value)
+    text = bills.number_key(value.strip())
+    if re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,3})?", text):
+        return Fraction(text)
+    words = re.sub(rf"\s*(?:{bills.UNIT_PATTERN}|{bills.RUPEES})\s*$", "", text, flags=re.IGNORECASE).strip()
+    number = bills.parse_number(words) if words else None
+    if number is None and re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,3})?", words or ""):
+        number = Fraction(words)
+    if not number or number <= 0:
+        raise UserError(error)
+    return number
 
 
 def rupees_to_paise(value):

@@ -1,0 +1,112 @@
+"""Auto-save flow: entries are saved as soon as they are understood, checked by ear, and undone if wrong."""
+import os
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from email.message import Message
+from pathlib import Path
+from unittest.mock import patch
+
+from backend import app, bills, local_rules, recordings
+from backend.errors import UserError
+
+SCOPE = "live:" + "f" * 32
+
+
+class AutoSaveTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        patcher = patch.object(app, "DB", Path(self.tmp.name) / "ledger.sqlite3")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.tmp.cleanup)
+        app.initialize()
+        with app.database() as conn:
+            conn.execute("INSERT INTO prices VALUES (?, 'aloo', 'Aloo', 'kg', 500, '2026-01-01')", (SCOPE,))
+
+    def say(self, transcript, command_id=None):
+        """Local rules + apply_command, as the /api/command handler runs them."""
+        with app.database() as conn:
+            draft = app.get_draft(conn, SCOPE)
+            intent, customer, value = local_rules.interpret_locally(transcript, draft, ["Ramesh", "Riya"], ["Aloo"])
+            result = app.apply_command(conn, SCOPE, draft, intent, customer, value)
+            if command_id:
+                recordings.record(conn, SCOPE, command_id, b"audio", "audio/webm", transcript, draft,
+                                  app.get_draft(conn, SCOPE), result)
+            return result, app.snapshot(conn, SCOPE)
+
+    def test_order_is_saved_without_a_yes(self):
+        result, ledger = self.say("Riya ko 5 kilo aloo diya")
+        self.assertEqual((result["kind"], result["auto"], ledger["draft"]), ("saved", True, None))
+        self.assertEqual((ledger["entries"][0]["paise"], ledger["balances"][0]["paise"]), (2500, 2500))
+
+    def test_payment_and_rate_are_saved_without_a_yes(self):
+        self.assertEqual(self.say("Ramesh 500 de gaya")[0]["kind"], "saved")
+        self.assertEqual(self.say("aaj aloo 6 rupaye kilo")[0]["kind"], "rate_saved")
+
+    def test_unknown_rate_is_still_asked_then_saved(self):
+        result, ledger = self.say("Riya 1 sabun le gayi")
+        self.assertEqual((result["kind"], ledger["draft"]["pricingItem"]), ("pricing", "Sabun"))
+        result, ledger = self.say("40")
+        self.assertEqual((result["kind"], ledger["entries"][0]["paise"]), ("saved", 4000))
+
+    def test_voice_undo_removes_the_last_entry_and_its_balance(self):
+        self.say("Riya ko 5 kilo aloo diya")
+        result, ledger = self.say("pichli entry hatao")
+        self.assertEqual((result["kind"], result["entry"]["customer"]), ("removed", "Riya"))
+        self.assertIsNotNone(ledger["entries"][0]["removed_at"])
+        self.assertEqual((ledger["balances"], ledger["entries"][0]["balance"]), ([], 0))
+
+    def test_undo_phrases_including_common_mishearings(self):
+        for phrase in ("pichli entry hatao", "पिछली एंट्री हटाओ", "पिछली एंट्री हताओ", "पिछली एन्ट्री हटा दो",
+                       "last entry cancel karo", "galti ho gayi", "undo"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(local_rules.interpret_locally(phrase, None)[0], "undo")
+
+    def test_nahi_right_after_saving_removes_it_but_not_an_old_entry(self):
+        self.say("Riya ko 5 kilo aloo diya")
+        self.assertEqual(self.say("नहीं ये गलत है")[0]["kind"], "removed")
+        self.say("Ramesh 500 lekar gaya")
+        with app.database() as conn:
+            old = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+            conn.execute("UPDATE entries SET created_at=? WHERE removed_at IS NULL", (old,))
+        with self.assertRaisesRegex(UserError, "pichli entry hatao"):
+            self.say("nahi")
+        self.assertEqual(self.say("pichli entry hatao")[0]["kind"], "removed")
+
+    def test_removed_entries_do_not_count_toward_paid_in_full(self):
+        self.say("Ramesh 500 lekar gaya")
+        self.say("Ramesh 200 lekar gaya")
+        self.say("pichli entry hatao")
+        with app.database() as conn:
+            self.assertEqual(app.outstanding(conn, SCOPE, "Ramesh"), (50000, True))
+
+    def test_recording_links_to_the_auto_saved_entry(self):
+        _, ledger = self.say("Riya ko 5 kilo aloo diya", command_id="a" * 32)
+        self.assertEqual([r["id"] for r in ledger["entries"][0]["recordings"]], ["a" * 32])
+
+    def test_remove_by_tap_is_scoped_to_the_ledger(self):
+        _, ledger = self.say("Riya ko 5 kilo aloo diya")
+        entry = ledger["entries"][0]["id"]
+        self.assertEqual(self.post(f"/api/entries/{entry}/remove", "e" * 32)[0], 400)  # another ledger
+        status, payload = self.post(f"/api/entries/{entry}/remove", "f" * 32)
+        self.assertEqual((status, payload["result"]["kind"], payload["balances"]), (200, "removed", []))
+        self.assertEqual(self.post(f"/api/entries/{entry}/remove", "f" * 32)[0], 400)  # already removed
+
+    def test_auto_save_off_keeps_the_read_back(self):
+        with patch.dict(os.environ, {"AUTO_SAVE": "off"}):
+            result, ledger = self.say("Riya ko 5 kilo aloo diya")
+        self.assertEqual((result["kind"], ledger["draft"]["paise"]), ("readback", 2500))
+
+    def post(self, path, ledger):
+        handler = app.Handler.__new__(app.Handler)
+        handler.path = path
+        handler.headers = Message()
+        handler.headers["X-Ledger-Id"] = ledger
+        with patch.object(handler, "send_data") as sent:
+            handler.do_POST()
+        return sent.call_args.args[:2]
+
+
+if __name__ == "__main__":
+    unittest.main()
