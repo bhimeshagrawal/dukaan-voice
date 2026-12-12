@@ -10,13 +10,17 @@ DukaanVoice is a voice-operated customer credit ledger. Use the microphone to re
 
 Tap the microphone, allow access, and speak a command. Tap again to finish recording and hear the reply. Tap the microphone again for the next command. Microphone access requires localhost or HTTPS.
 
-SraVaani-1.0 handles speech recognition, and Ollama runs [BharatGen Param-1-7B](https://huggingface.co/bharatgenai/Param-1-7B) to interpret ledger commands. The default `OLLAMA_MODEL` points to a [community Q4_K_M GGUF conversion](https://huggingface.co/arunmcops/Param-1-7B-GGUF). The browser uses an installed voice for spoken replies when it has one in the reply language. Indic Parler-TTS generates the reply when browser speech is unavailable. Replies support Hindi and English. The transcript’s script determines the reply language. Model inference runs locally, and Docker volumes persist both the model cache and the ledger.
+SraVaani-1.0 handles speech recognition in most languages. To speak Maithili or Sindhi, choose that language in the app and accept the additional [IndicConformer model access terms](https://huggingface.co/ai4bharat/indic-conformer-600m-multilingual) with the same account. The separate recognizer loads on first use; access or download failures do not prevent the rest of the app from starting.
+
+Ollama interprets ledger commands. The default `OLLAMA_MODEL` is a [Q4_K_M conversion of BharatGen Param-1-7B](https://huggingface.co/arunmcops/Param-1-7B-GGUF), whose model card lists all 16 languages. The transcript’s script and the selected language determine the reply language. The browser uses an installed local voice when available; otherwise Indic Parler-TTS speaks the reply. The Parler model card describes Punjabi synthesis as unofficial, so prefer a local Punjabi voice where available. Model inference runs locally, and Docker volumes persist both the model cache and the ledger.
 
 Param-1-7B is a pretrained base model. In live parser tests it classified a payment and a balance question as new credit. Use a test ledger when evaluating it.
 
 ## Shopkeeper accounts and interface language
 
-Open the ledger to create an account with a username and password. Choose English, हिन्दी, தமிழ், or తెలుగు during signup, or change the language from the header after signing in. The account's language applies to the home page and ledger and follows the shopkeeper across browsers and devices. Before signing in, the app uses the last language chosen in that browser, the browser's preferred supported language, or English. Voice commands and spoken replies support Hindi and English.
+Open the ledger to create an account with a username and password. Choose a language during signup, or change it from the header after signing in. The account's language applies to the home page and ledger and follows the shopkeeper across browsers and devices. Before signing in, the app uses the last language chosen in that browser, the browser's preferred supported language, or English.
+
+The interface supports English, Hindi, Assamese, Bengali, Gujarati, Kannada, Maithili, Malayalam, Marathi, Nepali, Odia, Punjabi, Sanskrit, Sindhi, Tamil, and Telugu. Language changes affect display and speech routing, not stored amounts, original transcripts, or customer keys.
 
 If you used the ledger before accounts were added, create your account in the same browser and on the same site address to bring over your existing entries, prices, drafts, and recordings. Other accounts start with their own ledger.
 

@@ -21,6 +21,9 @@ def customer_key(name):
 
 DEMO_NAMES = {"रमेश": "Ramesh", "रामेश": "Ramesh", "ramesh": "Ramesh", "raamesh": "Ramesh"}
 
+# Complete spellings only. "कुल"/"Kul" is not equivalent to Kullu.
+CUSTOMER_SPELLINGS = dict.fromkeys(("कुल्लू", "कुल्लु", "कुलू", "कुलु"), "Kullu")
+
 SMALL_NUMBERS = {
     "ek": 1, "do": 2, "teen": 3, "char": 4, "chaar": 4, "paanch": 5,
     "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पाँच": 5, "पांच": 5,
@@ -163,7 +166,7 @@ def resolve_customer(heard, names):
     key = customer_key(heard)
     customer = next((name for name in names if customer_key(name) == key), DEMO_NAMES.get(key))
     if not customer and not heard.isascii():
-        latin = transliterate(heard)
+        latin = CUSTOMER_SPELLINGS.get(key) or transliterate(heard)
         customer = next((name for name in names if customer_key(name) == customer_key(latin)), latin or None)
     if not customer and heard.isascii():
         customer = normalize_customer(heard)
@@ -234,13 +237,20 @@ UNDO = re.compile(
     r"|undo|undo karo|remove last entry|delete last entry|galti ho gayi|गलती हो गई|ग़लती हो गई|गलती हो गयी)$",
     re.IGNORECASE)
 
+REGIONAL_UNDO = {
+    "শেষৰ এণ্ট্ৰি আঁতৰাওক", "শেষ এন্ট্রি সরান", "છેલ્લી નોંધ દૂર કરો", "ಕೊನೆಯ ದಾಖಲೆ ತೆಗೆದುಹಾಕಿ",
+    "पछिला नोंद हटाउ", "അവസാന രേഖ നീക്കുക", "शेवटची नोंद काढा", "पछिल्लो प्रविष्टि हटाउनुहोस्",
+    "ଶେଷ ଏଣ୍ଟ୍ରି ହଟାନ୍ତୁ", "ਪਿਛਲੀ ਐਂਟਰੀ ਹਟਾਓ", "अन्तिमं लेखम् अपनयतु", "آخري داخلا هٽايو",
+    "கடைசி பதிவை நீக்கு", "చివరి నమోదు తొలగించండి",
+}
+
 
 def interpret_locally(transcript, draft, names=(), items=()):
     """Return (intent, customer, value) for a phrase the rules understand, else None."""
     phrase = " ".join(unicodedata.normalize("NFKC", transcript).split()).strip(" .!?।,")
     if not phrase:
         return None
-    if UNDO.fullmatch(phrase):
+    if UNDO.fullmatch(phrase) or phrase in REGIONAL_UNDO:
         return "undo", None, {"recent_only": False}
     if not draft and REJECTION.match(phrase) and REJECTION_ONLY.fullmatch(phrase.replace(",", " ")):
         # With auto-save, "nahi, ye galat hai" right after an entry removes it.

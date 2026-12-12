@@ -7,6 +7,9 @@ import urllib.error
 import urllib.request
 from decimal import Decimal
 from fractions import Fraction
+from functools import lru_cache
+
+from indic_numtowords import num2words
 
 if __package__:
     from . import bills, local_rules
@@ -28,8 +31,14 @@ BILL_DRAFT_INTENTS = ("yes", "no", "cancel", "customer", "edit_item", "remove_it
 BILL_INTENTS = {"bill", "cash_sale", "set_rate", "edit_item", "remove_item", "add_item", "set_price",
                 "round_off", "to_credit", "to_cash"}
 UNITS = ["kg", "g", "l", "ml", "pc", "dozen"]
-CREDIT_WORDS = re.compile(r"udhaar|udhar|उधार|credit|baad mein|बाद में", re.IGNORECASE)
-CASH_WORDS = re.compile(r"cash|nagad|naqad|कैश|नकद|नगद|paid|de diye|दे दिए", re.IGNORECASE)
+CREDIT_WORDS = re.compile(
+    r"udhaar|udhar|उधार|credit|baad mein|बाद में|বাকিতে|বাকীত|ઉધાર|ಸಾಲಕ್ಕೆ|ಸಾಲವಾಗಿ|കടമായി|उधारोमा|ବାକିରେ|ਉਧਾਰ|ऋणेन|اوڌر تي|கடனாக|கடனில்|అరువుగా|అరువుకు",
+    re.IGNORECASE,
+)
+CASH_WORDS = re.compile(
+    r"cash|nagad|naqad|कैश|नकद|नगद|नगदं|रोख|paid|de diye|दे दिए|নগদ|રોકડ|ನಗದು|നഗദ്|ନଗଦ|ਨਕਦ|نقد|ரொக்கம்|నగదు",
+    re.IGNORECASE,
+)
 REPLY_INTENTS = ("yes", "no", "cancel", "amount", "customer", "credit", "payment", "unknown")
 CORRECTION_INTENTS = ("amount", "customer", "cancel", "credit", "payment", "bill", "cash_sale", "unknown")
 def reply_key(text):
@@ -50,16 +59,19 @@ SIMPLE_REPLIES = {intent: {reply_key(word) for word in words} for intent, words 
         "theek hai", "thik hai", "bilkul", "ho", "hoy", "barabar", "हाँ", "हां", "हा", "जी", "जी हाँ", "जी हां",
         "हाँ जी", "हां जी", "सही", "सही है", "हाँ सही है", "हां सही है", "ठीक है", "बिल्कुल", "हो", "होय", "बरोबर",
         "ہاں", "ہاں جی", "جی", "جی ہاں", "ٹھیک ہے", "صحیح ہے", "હા", "હાં", "હા જી", "બરાબર", "ઠીક છે",
-        "ਹਾਂ", "ਹਾਂ ਜੀ", "ਠੀਕ ਹੈ", "হ্যাঁ", "ঠিক আছে", "ହଁ", "ஆம்", "சரி", "అవును", "సరే", "ಹೌದು", "ಸರಿ", "അതെ", "ശരി",
+        "ਹਾਂ", "ਹਾਂ ਜੀ", "ਠੀਕ ਹੈ", "হ্যাঁ", "ঠিক আছে", "হয়", "ঠিক আছে", "ହଁ", "ଠିକ ଅଛି", "ஆம்", "சரி",
+        "అవును", "సరే", "ಹೌದು", "ಸರಿ", "അതെ", "ശരി", "हजुर", "ठीक छ", "हँ", "ठीक अछि", "आम्", "समीचीनम्", "ها", "ٺيڪ آهي",
     ),
     "no": (
         "no", "nope", "wrong", "nahi", "nahin", "nai", "na", "naa", "galat", "galat hai", "nahi ji",
         "नहीं", "नही", "ना", "गलत", "गलत है", "नहीं जी", "नाही", "نہیں", "غلط", "ના", "નહીં", "ਨਹੀਂ", "ਨਾ",
-        "না", "ভুল", "ନା", "இல்லை", "కాదు", "లేదు", "ಇಲ್ಲ", "ഇല്ല",
+        "না", "ভুল", "নহয়", "ନା", "இல்லை", "కాదు", "లేదు", "ಇಲ್ಲ", "ഇല്ല", "होइन", "छैन", "नहि", "न", "नास्ति", "نه",
     ),
     "cancel": (
         "cancel", "discard", "rehne do", "radd karo", "chhodo", "chhod do", "रहने दो", "रद्द करो", "रद करो",
-        "छोड़ो", "छोड़ दो", "कैंसल", "رہنے دو", "کینسل", "રદ કરો", "કેન્સલ", "ਰੱਦ", "বাতিল",
+        "छोड़ो", "छोड़ दो", "कैंसल", "رہنے دو", "کینسل", "રદ કરો", "કેન્સલ", "ਰੱਦ", "বাতিল", "বাতিল কৰক",
+        "रद्द करा", "रद्द गर्नुहोस्", "रद्द करू", "निरस्तं करोतु", "رد ڪريو", "ରଦ୍ଦ କରନ୍ତୁ", "ರದ್ದು ಮಾಡಿ",
+        "റദ്ദാക്കുക", "ரத்து செய்", "రద్దు చేయండి",
     ),
 }.items()}
 MAX_PAISE = 10_000_000_000
@@ -72,6 +84,7 @@ For a customer, copy the spoken name exactly as it appears in the transcript int
 Set customer to the same name in Latin script. When transliterating, prefer the conventional Indian English spelling and preserve long vowel sounds. Use the same spelling regardless of the transaction.
 Never use a different name. If no customer name was spoken, both name fields are null.
 For rupees, convert the spoken amount to a decimal string in rupees, with no commas or currency label.
+If number_candidates are supplied, they are number phrases found in the transcript. Use them to read the words, but don't treat a quantity as a price.
 Use unknown for unclear speech, missing required information, or conflicting amounts."""
 
 NULL_WORDS = {"", "null", "none", "unknown", "n/a", "na", "not specified", "not mentioned"}
@@ -111,8 +124,9 @@ BILL_TASK = """- bill: the customer took several items, or items with quantities
 - Use credit, not bill, when only a total amount is given without item names.
 - Goods given or taken with a quantity but no money amount are always a bill with items; the shop's rate
   chart supplies the prices. "Riya ko aloo diya paanch kilo udhaar pe" is bill with Aloo 5 kg.
-For each item, copy name_text exactly as spoken, without the quantity or unit, and set name to the same item in Latin script, using a
-known item name when it is clearly the same item. Copy quantity and unit as spoken: 2 kilo -> 2 kg,
+For each item, copy the complete name into name_text exactly as spoken, without the quantity, unit, or "of" after the unit.
+Keep brands, varieties and forms ("basmati rice", "coriander powder"). Never shorten a product to match the rate chart.
+Set name to the same item in Latin script. Copy quantity and unit as spoken: 2 kilo -> 2 kg,
 250 gram -> 250 g, aadha kilo -> 0.5 kg, paav -> 0.25 kg, 1 darjan -> 1 dozen, packet or piece -> pc.
 Set rate_rupees only when a rate was spoken for that item, amount_rupees only for an amount-only item
 ("50 ka dhaniya"). Never calculate totals or prices."""
@@ -170,6 +184,7 @@ def resolve_customer(transcript, spoken, transliterated, names):
     known = next((name for name in names if customer_key(name) == spoken_key), None)
     if known:
         return known
+    transliterated = local_rules.CUSTOMER_SPELLINGS.get(spoken_key, transliterated)
     if isinstance(transliterated, str):
         transliterated = " ".join(transliterated.split())
         if transliterated and len(transliterated) <= 64 and any(char.isalpha() for char in transliterated):
@@ -198,20 +213,24 @@ def resolve_item(transcript, spoken, transliterated, items):
     if not isinstance(spoken, str) or not spoken.strip() or len(spoken) > 60 or not spoken_in(transcript, spoken):
         raise UserError(error)
     spoken = bills.strip_quantity(spoken)
-    candidates = [spoken, bills.COMMON_ITEMS.get(bills.item_key(spoken))]
-    if isinstance(transliterated, str) and transliterated.strip():
-        known_keys = {bills.item_key(name) for name in items}
-        # A model spelling may map a synonym to an item already in the rate chart (rice -> Chawal),
-        # or transliterate a non-Latin name. It never renames a Latin item into something new.
-        if not latin(spoken) or bills.item_key(transliterated) in known_keys:
-            candidates.append(transliterated)
-    keys = {bills.item_key(name) for name in candidates if name}
-    known = next((name for name in items if bills.item_key(name) in keys), None)
-    if known:
-        return known
+    known = {bills.item_key(name): name for name in items}
+    key = bills.item_key(spoken)
+    if key not in known and spoken.casefold().startswith("of ") and re.search(
+        rf"(?<!\w)(?:{bills.UNIT_PATTERN}|bottles?|bags?|boxes|box|packs?) {re.escape(spoken)}(?!\w)",
+        " ".join(transcript.split()), re.IGNORECASE,
+    ):
+        spoken = spoken[3:].strip()
+        key = bills.item_key(spoken)
+    if key in known:
+        return known[key]
     if latin(spoken):
+        # A verified English label is stronger evidence than the model's translation.
+        # The bill or rate lookup will try the shop's explicit aliases if no exact item exists.
         return bills.display_name(spoken)
-    return bills.display_name(next((name for name in candidates[1:] if name), spoken))
+    name = bills.COMMON_ITEMS.get(key)
+    if not name and isinstance(transliterated, str):
+        name = transliterated.strip()
+    return known.get(bills.item_key(name), bills.display_name(name)) if name else spoken
 
 
 def decimal_text(value, error):
@@ -237,6 +256,45 @@ def rupees_to_paise(value):
     if not 0 < paise <= bills.MAX_LINE_PAISE:
         raise UserError("I missed the rupee amount. Please say it again.")
     return paise
+
+
+@lru_cache(maxsize=16)
+def regional_number_words(language):
+    """Spellings for common quantities, plus variants emitted by the speech model."""
+    words = {}
+    for value in range(1, 101):
+        try:
+            words[num2words(value, lang=language)] = value
+        except (ValueError, KeyError, IndexError):
+            continue  # Some spellings are missing in the upstream tables.
+    variants = {"bn": {"কুড়ি": 20}, "as": {"কুৰি": 20}, "te": {"ఇరబై": 20}, "sd": {"ڏهه": 10}}
+    return {**words, **variants.get(language, {})}
+
+
+def regional_numbers(transcript, language):
+    return {Fraction(value) for words, value in regional_number_words(language).items()
+            if words and spoken_in(transcript, words)}
+
+
+def numbers_match(values, transcript, language, *, allow_implicit_one=True):
+    """Keep number grounding when a regional amount is written out instead of digitized."""
+    spoken = bills.spoken_numbers(transcript)
+    if language not in (None, "en", "hi"):
+        spoken |= regional_numbers(transcript, language)
+    for value in values:
+        if (allow_implicit_one and value == 1) or value in spoken:
+            continue
+        if allow_implicit_one and (value * 1000 in spoken or value / 1000 in spoken):
+            continue
+        if language in (None, "en", "hi") or value.denominator != 1 or not 0 < value <= MAX_PAISE // 100:
+            return False
+        try:
+            words = num2words(int(value), lang=language)
+        except (ValueError, KeyError, IndexError):
+            return False
+        if not words or not spoken_in(transcript, words):
+            return False
+    return True
 
 
 ITEM_SCHEMA = {
@@ -265,7 +323,7 @@ class CommandInterpreter:
     def __init__(self, model):
         self.model = model
 
-    def item_lines(self, transcript, raw_items, items):
+    def item_lines(self, transcript, raw_items, items, language=None):
         """Model item lines -> bill lines. Quantities and rates must have been spoken (BILL-6)."""
         if not isinstance(raw_items, list) or not 1 <= len(raw_items) <= bills.MAX_LINES:
             raise UserError("Please list between 1 and 20 items, or split the order into two bills.")
@@ -285,13 +343,13 @@ class CommandInterpreter:
                 lines.append(bills.new_line(name, quantity, unit, rate))
             except ValueError as exc:
                 raise UserError(str(exc) if str(exc) != "unknown unit" else "I couldn’t read a unit.") from exc
-        if not bills.numbers_were_spoken(numbers, transcript):
+        if not numbers_match(numbers, transcript, language):
             raise UserError("I heard a number I can't match to what you said. Please repeat the order.")
         return lines
 
-    def bill_command(self, intent, command, transcript, draft, names, items):
+    def bill_command(self, intent, command, transcript, draft, names, items, language=None):
         if intent in {"bill", "cash_sale"}:
-            lines = self.item_lines(transcript, command["items"], items)
+            lines = self.item_lines(transcript, command["items"], items, language)
             if intent == "cash_sale" and command["customer_text"] is None:
                 customer = bills.WALK_IN
             else:
@@ -302,7 +360,7 @@ class CommandInterpreter:
         if intent == "set_rate":
             item = resolve_item(transcript, command["item_text"], command["item"], items)
             paise = rupees_to_paise(command["rupees"])
-            if not bills.numbers_were_spoken([Fraction(paise, 100)], transcript):
+            if not numbers_match([Fraction(paise, 100)], transcript, language):
                 raise UserError("I heard a number I can't match to what you said. Please say the rate again.")
             unit = bills.PRICE_UNIT.get(command["unit"]) if command["unit"] else None
             return "set_rate", item, {"paise": paise, "unit": unit}
@@ -315,15 +373,15 @@ class CommandInterpreter:
                 return "unknown", None, None
             return intent, None, {}
         if intent == "add_item":
-            return intent, None, {"lines": self.item_lines(transcript, command["items"], items)}
+            return intent, None, {"lines": self.item_lines(transcript, command["items"], items, language)}
         if intent == "round_off":
             paise = rupees_to_paise(command["rupees"])
-            if not bills.numbers_were_spoken([Fraction(paise, 100)], transcript):
+            if not numbers_match([Fraction(paise, 100)], transcript, language):
                 raise UserError("I heard a number I can't match to what you said. Please say the total again.")
             return intent, None, {"paise": paise}
         names_line = intent == "set_price" and command["item_text"] is not None and any(
-            spoken_in(transcript, name) or spoken_in(transcript, bills.COMMON_ITEMS.get(bills.item_key(name), name))
-            for name in line_names)
+            spoken_in(transcript, alias) for name in line_names for alias in bills.grocery_names(name)
+        )
         if intent == "set_price" and draft.get("pricing") is not None and not names_line:
             target = None  # A bare price answers the pending rate question (BILL-10).
         elif intent == "set_price" and command["item_text"] is None:
@@ -334,16 +392,16 @@ class CommandInterpreter:
             return intent, None, {"name": target}
         if intent == "edit_item":
             quantity = decimal_text(command["quantity"], "I couldn’t read the quantity. Please say it again.")
-            if not bills.numbers_were_spoken([quantity], transcript):
+            if not numbers_match([quantity], transcript, language):
                 raise UserError("I heard a number I can't match to what you said. Please say it again.")
             return intent, None, {"name": target, "quantity": quantity, "unit": command["unit"]}
         paise = rupees_to_paise(command["rupees"])
-        if not bills.numbers_were_spoken([Fraction(paise, 100)], transcript):
+        if not numbers_match([Fraction(paise, 100)], transcript, language):
             raise UserError("I heard a number I can't match to what you said. Please say the rate again.")
         price = {"paise": paise, "unit": command["unit"]}
         return intent, None, {**price, "index": draft["pricing"]} if target is None else {**price, "name": target}
 
-    def interpret(self, transcript, draft, names=(), items=()):
+    def interpret(self, transcript, draft, names=(), items=(), language=None):
         itemized = bool(draft and draft.get("items"))
         if draft:
             correcting = draft["correcting"]
@@ -390,6 +448,12 @@ class CommandInterpreter:
             "additionalProperties": False,
         }
         context = {"transcript": transcript}
+        if language not in (None, "en", "hi"):
+            context["transcript_language"] = language
+            candidates = regional_numbers(transcript, language) | bills.spoken_numbers(transcript)
+            if candidates:
+                context["number_candidates"] = [str(Decimal(value.numerator) / Decimal(value.denominator))
+                                                for value in sorted(candidates)]
         if bill_fields:
             context["known_items"] = list(items)
         messages = [
@@ -415,7 +479,7 @@ class CommandInterpreter:
             if intent == "credit" and bill_fields and command.get("items") and rupees is None:
                 intent = "bill"  # The model listed items but labelled it a plain credit.
             if intent in BILL_INTENTS:
-                return self.bill_command(intent, command, transcript, draft, names, items)
+                return self.bill_command(intent, command, transcript, draft, names, items, language)
             if intent in CUSTOMER_INTENTS:
                 customer = resolve_customer(transcript, customer_text, customer, names)
             elif customer_text is not None or customer is not None:
@@ -428,6 +492,10 @@ class CommandInterpreter:
                 paise = int(Decimal(rupees) * 100)
                 if not 0 < paise <= MAX_PAISE:
                     raise UserError("I missed the rupee amount. Please say it again.")
+                if language not in (None, "en", "hi") and not numbers_match(
+                    [Fraction(paise, 100)], transcript, language, allow_implicit_one=False,
+                ):
+                    raise UserError("I heard an amount I can't match to what you said. Please repeat the amount.")
             elif rupees is not None:
                 raise ValueError("unexpected amount")
             return intent, customer, paise

@@ -106,10 +106,37 @@ class OrderTests(LedgerCase):
             item("चावल", "2", "kg"), item("दूध", "1", "pc")]))
         self.assertEqual([(i["name"], i["paise"]) for i in ledger["draft"]["items"]], [("Chawal", 12000), ("Doodh", 3000)])
 
-    def test_bill_20_model_spelling_maps_to_known_item(self):
-        _, ledger = self.say("Sunita took 2 kg rice on credit", reply("bill", "Sunita", items=[
-            item("rice", "2", "kg", name="Chawal")]))
-        self.assertEqual((ledger["draft"]["items"][0]["name"], ledger["draft"]["paise"]), ("Chawal", 12000))
+    def test_english_order_uses_saved_hindi_rates_without_model_aliases(self):
+        _, ledger = self.say("Sunita bought two kilos of rice and one packet of milk on credit",
+                             reply("bill", "Sunita", items=[item("of rice", "2", "kg"), item("one packet of milk", "1", "pc")]))
+        self.assertEqual([(i["name"], i["paise"]) for i in ledger["draft"]["items"]],
+                         [("Chawal", 12000), ("Doodh", 3000)])
+
+    def test_exact_english_rate_wins_without_merging_existing_items(self):
+        with app.database() as conn:
+            conn.execute("INSERT INTO prices VALUES (?, 'rice', 'Rice', 'kg', 9000, '2026-01-01')", (SCOPE,))
+        _, ledger = self.say("Sunita bought 2 kilos of rice on credit",
+                             reply("bill", "Sunita", items=[item("rice", "2", "kg", name="Chawal")]))
+        self.assertEqual((ledger["draft"]["items"][0]["name"], ledger["draft"]["paise"]), ("Rice", 18000))
+
+    def test_qualified_english_item_is_not_renamed_by_the_model(self):
+        result, ledger = self.say("Sunita bought 2 kilos of basmati rice on credit",
+                                   reply("bill", "Sunita", items=[item("basmati rice", "2", "kg", name="Chawal")]))
+        self.assertEqual((result["kind"], ledger["draft"]["pricingItem"]), ("pricing", "Basmati rice"))
+
+    def test_setting_english_rate_updates_existing_alias_and_keeps_its_unit(self):
+        self.say("The rate of rice is 65 rupees", reply("set_rate", item_text="rice", rupees="65"))
+        _, ledger = self.say("yes")
+        self.assertIn({"name": "Chawal", "unit": "kg", "paise": 6500}, ledger["prices"])
+        self.assertNotIn("Rice", [price["name"] for price in ledger["prices"]])
+
+    def test_ambiguous_alias_requires_an_exact_name(self):
+        with app.database() as conn:
+            conn.execute("INSERT INTO prices VALUES (?, 'dhaniya', 'Dhaniya', 'kg', 3000, '2026-01-01')", (SCOPE,))
+            conn.execute("INSERT INTO prices VALUES (?, 'coriander', 'Coriander', 'kg', 4500, '2026-01-01')", (SCOPE,))
+        with self.assertRaisesRegex(UserError, "matches more than one item"):
+            self.say("Sunita bought 1 kilo of dhania on credit", reply("bill", "Sunita", items=[item("dhania", "1", "kg")]))
+        self.assertIsNone(self.ledger()["draft"])
 
     def test_bill_20_model_cannot_rename_latin_item_to_unknown_name(self):
         _, ledger = self.say("Ramesh 1 kilo besan le gaya", reply("bill", "Ramesh", items=[
