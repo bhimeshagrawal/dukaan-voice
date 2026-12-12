@@ -29,6 +29,10 @@
         <p id="instruction" class="instruction" role="status">Connecting to your ledger…</p>
         <div id="response" class="response" role="status" aria-live="polite" hidden>
           <strong id="reply"></strong>
+          <table id="bill" class="bill" hidden>
+            <tbody id="bill-lines"></tbody>
+            <tfoot><tr><th colspan="2">Total</th><td id="bill-total"></td></tr></tfoot>
+          </table>
           <span id="transcript"></span>
         </div>
         <div id="command-error" class="response" data-kind="error" role="alert" hidden>
@@ -53,6 +57,10 @@
           <h3>Recent entries</h3>
         </div>
         <ul id="entries" aria-label="Confirmed ledger entries" hidden></ul>
+        <details id="rates-wrap" class="rates" hidden>
+          <summary>Rates <span id="rates-count"></span></summary>
+          <ul id="rates" aria-label="Item rates"></ul>
+        </details>
       </section>
     </div>
   </main>

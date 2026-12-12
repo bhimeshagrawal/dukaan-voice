@@ -30,7 +30,8 @@ Open **http://localhost:8080**.
 Without a key the app opens in **Sample mode** and shows *"Groq API key not set"*. Sample mode uses buttons instead of the microphone, and runs the same ledger, confirmation and balance logic. You don't need a `.env` file.
 
 ### Try it in Sample mode
-1. **Credit** sample → **Haan**. Ramesh owes ₹5,000.
+1. **Itemized bill** sample → **Dal do kilo** → **Aur 1 sabun** → **40 rupaye** → **500 kar do** → **Haan**. A ₹500 bill is saved.
+1. **Credit** sample → **Haan**. Ramesh owes ₹5,000 more.
 2. **Payment** sample → **Nahi** → **Teen hazaar rupaye** → **Haan**. A ₹3,000 payment is saved.
 3. **Balance** sample shows **₹2,000 due**.
 
@@ -57,6 +58,9 @@ Open the page, allow microphone access, and tap the mic once to start and again 
 
 | Use case | Example phrases |
 | --- | --- |
+| **Itemized bill** (rates are remembered) | "Ramesh 2 kilo chawal, 1 kilo arhar dal, 2 packet doodh aur 1 Parle-G le gaya" · "रमेश दो किलो चावल और एक पैकेट दूध ले गया" · "Sunita took 2 kg rice and 1 packet of milk on credit" |
+| **Set a rate** (rate chart) | "Chawal ka rate 65 rupaye kilo" · "चावल का भाव साठ रुपये किलो है" · "sabun chalis rupaye packet hai" |
+| **Cash sale** (no udhaar) | "2 kilo chawal aur 1 packet doodh, cash mein" · "Ramesh 2 kilo chawal le gaya, cash mein" |
 | **Credit** (customer takes goods) | "Ramesh ko paanch hazaar ka udhaar diya" · "Ramesh 500 lekar gaya" · "Ramesh paanch sau ka saamaan lai gaen" (Awadhi) · "Sunita took groceries worth 450 on credit" |
 | **Payment** (customer pays) | "Ramesh 500 de gaya" · "Ramesh ne 500 jama kiye" · "Ramesh se 1000 mile" · "Ramesh 500 rupiya dai gaen" (Awadhi) · "Ramesh gave me 300 rupees" |
 | **Paid in full** (amount comes from the ledger) | "Ramesh ne pura hisaab clear kar diya" · "Ramesh paid in full" |
@@ -69,6 +73,10 @@ Open the page, allow microphone access, and tap the mic once to start and again 
 | Confirm | haan, yes, ji, theek hai, जी हाँ, ہاں, હા, ਹਾਂ | Saves the entry |
 | Correct | nahi, no, galat, नहीं, ना | Then say the right amount ("teen hazaar rupaye") or name ("naam Suresh hai") |
 | Discard | cancel, rehne do, radd karo | Deletes the unconfirmed entry |
+| Edit a bill | "dal do kilo" · "chawal 65 ka" · "biscuit hatao" · "aur 1 sabun" | Changes one line and recalculates |
+| Round off a bill | "320 kar do" | Adds a visible Round-off line (up to ±10%) |
+| Answer a rate question | "60" · "60 rupaye kilo" | Prices the item and remembers the rate once the bill is saved |
+| Switch cash ↔ credit | "cash mein" · "udhaar mein daalo" | Changes how the bill is recorded |
 
 Yes, no and cancel are recognised in 13 Indian languages and English.
 
@@ -84,6 +92,7 @@ Browser mic ──► 16 kHz WAV ──► server ──► Groq Whisper (speech
 ```
 
 - **Nothing is saved without confirmation.** Every command creates a draft that is read back aloud and as text.
+- **Bills are calculated by the server.** The AI only lists the items it heard. Quantities, unit conversions (g → kg, dozen → pieces), line totals and the bill total are all computed in [bills.py](bills.py), and any number the AI returns that wasn't spoken is rejected.
 - **Balances are worked out, not guessed.** Each customer's balance is credits minus payments over confirmed entries. The AI never calculates money.
 - **Exact amounts.** Money is stored as whole paise, so there are no rounding errors.
 - **Refuses to guess.** A missing name, a missing amount, or two different amounts in one sentence gets "please repeat", not a guessed entry.
@@ -138,6 +147,8 @@ services:
 
 ```
 app.py              Server: HTTP API, command parsing, Groq calls, SQLite ledger
+bills.py            Itemized bills: units, local parsing, pricing and totals
+specs/              Feature specs with requirement IDs (see specs/README.md)
 public/             Web UI (index.html, app.js, style.css)
 tests/              Unit tests (parsing, confirmations, balances, Groq errors)
 .env.example        Template for optional environment variables

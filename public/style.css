@@ -115,3 +115,15 @@ button.example:hover:not(:disabled) { background: #e8dbf7; }
 .balance-amount[data-state="due"] { color: #b4462b; }
 .balance-amount[data-state="advance"] { color: #2f7d4f; }
 .balance-amount[data-state="settled"] { color: var(--muted); }
+
+.bill { width: 100%; border-collapse: collapse; margin: 10px 0 6px; font-size: .95rem; }
+.bill th, .bill td { padding: 5px 4px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 500; }
+.bill td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bill td:nth-child(2) { color: var(--muted); }
+.bill tfoot th, .bill tfoot td { border-bottom: 0; font-weight: 800; padding-top: 8px; }
+.bill tr.asking { background: #fff4d6; }
+.entry-lines { margin: 4px 0 0; padding-left: 16px; color: var(--muted); font-size: .9rem; }
+#entries details summary { cursor: pointer; color: var(--accent); font-size: .85rem; margin-top: 4px; }
+.rates { margin: 8px 26px 20px; }
+.rates summary { cursor: pointer; font-weight: 700; color: var(--muted); }
+#rates { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }

@@ -57,6 +57,40 @@ class GroqRequestTests(unittest.TestCase):
                 app.send_groq("chat/completions", b"{}")
         self.assertEqual(upstream.call_count, 1)
 
+    @patch.object(app.time, "sleep")
+    def test_short_rate_limit_waits_and_retries_once(self, sleep):
+        headers = Message()
+        headers["retry-after"] = "3"
+        limited = urllib.error.HTTPError("https://api.groq.com/", 429, "error", headers, io.BytesIO())
+        with patch.object(app.urllib.request, "urlopen", side_effect=[limited, response({"ok": True})]) as upstream:
+            self.assertEqual(app.send_groq("chat/completions", b"{}"), {"ok": True})
+        self.assertEqual(upstream.call_count, 2)
+        sleep.assert_called_once_with(3.0)
+
+    @patch.object(app.time, "sleep")
+    def test_long_rate_limit_is_not_retried(self, sleep):
+        headers = Message()
+        headers["retry-after"] = "30"
+        limited = urllib.error.HTTPError("https://api.groq.com/", 429, "error", headers, io.BytesIO())
+        with patch.object(app.urllib.request, "urlopen", side_effect=[limited]) as upstream:
+            with self.assertRaisesRegex(app.UserError, "rate limit"):
+                app.send_groq("chat/completions", b"{}")
+        self.assertEqual(upstream.call_count, 1)
+
+    @patch.object(app.time, "sleep")
+    def test_schema_validation_failure_is_retried(self, sleep):
+        body = io.BytesIO(b'{"error":{"code":"json_validate_failed"}}')
+        invalid = urllib.error.HTTPError("https://api.groq.com/", 400, "error", Message(), body)
+        with patch.object(app.urllib.request, "urlopen", side_effect=[invalid, response({"ok": True})]) as upstream:
+            self.assertEqual(app.send_groq("chat/completions", b"{}"), {"ok": True})
+        self.assertEqual(upstream.call_count, 2)
+
+    def test_other_bad_request_is_not_retried(self):
+        with patch.object(app.urllib.request, "urlopen", side_effect=http_error(400)) as upstream:
+            with self.assertRaisesRegex(app.UserError, "HTTP 400"):
+                app.send_groq("chat/completions", b"{}")
+        self.assertEqual(upstream.call_count, 1)
+
     def test_certificate_error_does_not_retry(self):
         error = urllib.error.URLError(ssl.SSLCertVerificationError("untrusted CA"))
         with patch.object(app.urllib.request, "urlopen", side_effect=error) as upstream:
@@ -109,7 +143,8 @@ class CommandFailureTests(unittest.TestCase):
             self.assertEqual(payload["transcript"], transcript)
             self.assertIn("command interpretation timed out", payload["error"])
             with app.database() as conn:
-                self.assertEqual(app.snapshot(conn, "live:" + "a" * 32), {"entries": [], "balances": [], "draft": None})
+                ledger = app.snapshot(conn, "live:" + "a" * 32)
+            self.assertEqual((ledger["entries"], ledger["draft"]), ([], None))
 
 
 if __name__ == "__main__":

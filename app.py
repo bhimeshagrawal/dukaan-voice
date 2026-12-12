@@ -17,8 +17,11 @@ import uuid
 import wave
 from datetime import datetime, timezone
 from decimal import Decimal
+from fractions import Fraction
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+import bills
 
 ROOT = Path(__file__).resolve().parent
 DB = Path(os.getenv("DB_PATH", ROOT / "data/ledger.sqlite3"))
@@ -37,6 +40,14 @@ SAMPLES = {
     "yes": ("Haan.", "yes", None, None),
     "no": ("Nahi.", "no", None, None),
     "cancel": ("Cancel.", "cancel", None, None),
+    # Bill samples run through the local parser exactly like live transcripts (BILL-30).
+    "bill": "Ramesh 2 kilo chawal, 1 kilo arhar dal, 2 packet doodh aur 1 Parle-G le gaya",
+    "edit": "Dal do kilo",
+    "add": "Aur 1 sabun",
+    "price": "40 rupaye",
+    "roundoff": "500 kar do",
+    "cash": "2 kilo chawal aur 1 packet doodh, cash mein",
+    "rate": "Chawal ka rate 65 rupaye kilo",
 }
 def reply_key(text):
     """Normalize a short spoken reply: drop punctuation in any script, casefold, collapse repeats."""
@@ -98,6 +109,30 @@ SCHEMA = {
 }
 
 
+UNIT_ENUM = {"type": ["string", "null"], "enum": ["kg", "g", "l", "ml", "pc", "dozen", None]}
+ITEM_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string"},
+        "quantity": {"type": ["number", "null"]},
+        "unit": UNIT_ENUM,
+        "unit_price_paise": {"type": ["integer", "null"]},
+        "line_paise": {"type": ["integer", "null"]},
+    },
+    "required": ["name", "quantity", "unit", "unit_price_paise", "line_paise"],
+    "additionalProperties": False,
+}
+BILL_FIELDS = {
+    "items": {"type": ["array", "null"], "items": ITEM_SCHEMA},
+    "item": {"type": ["string", "null"]},
+    "quantity": {"type": ["number", "null"]},
+    "unit": UNIT_ENUM,
+    "unit_price_paise": {"type": ["integer", "null"]},
+}
+BILL_EDITS = {"edit_item", "remove_item", "add_item", "set_price", "round_off", "to_credit", "to_cash"}
+SAMPLE_PRICES = (("Chawal", "kg", 6000), ("Arhar dal", "kg", 14000), ("Doodh", "pc", 3000), ("Parle-G", "pc", 1000))
+
+
 class UserError(Exception):
     pass
 
@@ -123,7 +158,28 @@ def initialize():
             scope TEXT PRIMARY KEY, id TEXT NOT NULL, kind TEXT NOT NULL,
             customer TEXT NOT NULL, paise INTEGER NOT NULL, correcting INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS prices (
+            scope TEXT NOT NULL, item_key TEXT NOT NULL, name TEXT NOT NULL,
+            unit TEXT NOT NULL CHECK (unit IN ('kg','l','pc','dozen')),
+            paise INTEGER NOT NULL CHECK (paise > 0), updated_at TEXT NOT NULL,
+            PRIMARY KEY (scope, item_key)
+        );
+        CREATE TABLE IF NOT EXISTS entry_items (
+            entry_id TEXT NOT NULL REFERENCES entries(id), position INTEGER NOT NULL,
+            name TEXT NOT NULL, quantity_milli INTEGER, unit TEXT,
+            unit_paise INTEGER, price_unit TEXT, line_paise INTEGER NOT NULL,
+            PRIMARY KEY (entry_id, position)
+        );
         """)
+        add_columns(conn, "drafts", {"items": "TEXT", "pricing": "INTEGER", "rate_unit": "TEXT"})
+
+
+def add_columns(conn, table, columns):
+    """Add missing columns so existing ledgers keep working (P7)."""
+    existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+    for name, kind in columns.items():
+        if name not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
 
 def customer_key(name):
@@ -145,6 +201,8 @@ def validate(intent, customer, paise):
         customer = normalize_customer(customer)
         if not customer or len(customer) > 64 or not any(c.isalpha() for c in customer):
             raise UserError("I missed the customer name. Please say it again.")
+        if customer_key(customer) == customer_key(bills.WALK_IN):
+            raise UserError("“Walk-in” is reserved for cash sales. Please say the customer's name.")
     if intent in {"credit", "payment", "amount"}:
         if type(paise) is not int or not 0 < paise <= 10_000_000_000:
             raise UserError("I missed the rupee amount. Please say it again.")
@@ -175,16 +233,28 @@ def send_groq(path, body, content_type="application/json"):
                 path, attempt, status, time.monotonic() - started,
                 exc.headers.get("x-request-id", "-") if exc.headers else "-",
             )
+            body = b""
+            with contextlib.suppress(Exception):
+                body = exc.read() or b""
             exc.close()
             if status == 401:
                 raise UserError("Groq rejected the API key. Check GROQ_API_KEY on the server.") from exc
             if status == 403:
                 raise UserError(f"Groq denied {stage}. Check project permissions or network access.") from exc
             if status == 429:
+                # A short wait is cheaper than making the shopkeeper repeat themselves.
+                wait = retry_after(exc.headers)
+                if attempt < GROQ_ATTEMPTS and wait is not None and wait <= 8:
+                    time.sleep(wait)
+                    continue
                 raise UserError(f"Groq {stage} reached its rate limit. Wait a moment, then try again.") from exc
-            if status not in {408, 500, 502, 503, 504}:
+            if status == 400 and b"json_validate_failed" in body:
+                # The model produced output that failed the strict schema; a second sample usually passes.
+                failure = f"Groq {stage} couldn't read that command. Please repeat it."
+            elif status not in {408, 500, 502, 503, 504}:
                 raise UserError(f"Groq {stage} returned HTTP {status}. Please try again.") from exc
-            failure = f"Groq {stage} returned HTTP {status}. Please try again."
+            else:
+                failure = f"Groq {stage} returned HTTP {status}. Please try again."
         except OSError as exc:
             reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
             LOGGER.warning(
@@ -209,6 +279,13 @@ def send_groq(path, body, content_type="application/json"):
         time.sleep(0.5)
 
 
+def retry_after(headers):
+    try:
+        return float(headers.get("retry-after")) if headers and headers.get("retry-after") else None
+    except (TypeError, ValueError):
+        return None
+
+
 def transcribe(encoded, names):
     try:
         wav = base64.b64decode(encoded, validate=True)
@@ -220,7 +297,7 @@ def transcribe(encoded, names):
     except (TypeError, binascii.Error, wave.Error, EOFError, ValueError) as exc:
         raise UserError("Record between a moment and 30 seconds, then try again.") from exc
     boundary = uuid.uuid4().hex
-    prompt = "हिंदी और Hinglish में किराना बहीखाता। शब्दावली: उधार, बाकी, रुपये, भुगतान।"
+    prompt = "हिंदी और Hinglish में किराना बहीखाता। शब्दावली: उधार, बाकी, रुपये, भुगतान, किलो, ग्राम, पैकेट, दर्जन, कैश।"
     if names:
         prompt += " ग्राहकों के नाम: " + json.dumps(list(names)[:12], ensure_ascii=False)
     fields = [
@@ -343,17 +420,39 @@ def explicit_rupees(phrase):
     return next(iter(amounts), None)
 
 
-def interpret(transcript, draft, names=()):
+def resolve_customer(heard, names):
+    """Known spelling, demo alias, or the Latin name as heard. None means the model must normalize it."""
+    key = customer_key(heard)
+    customer = next((name for name in names if customer_key(name) == key), DEMO_NAMES.get(key))
+    if not customer and heard.isascii():
+        customer = normalize_customer(heard)
+    return customer
+
+
+def interpret(transcript, draft, names=(), items=(), model=True):
+    """Return (intent, customer, value). value is paise for money intents, a dict for bill intents."""
     phrase = " ".join(unicodedata.normalize("NFKC", transcript).split()).strip(" .!?।,")
     local_command = None
+    item_keys = {bills.item_key(name) for name in items}
     if draft:
         reply = reply_key(phrase)
         for words, intent in ((YES, "yes"), (NO, "no"), (CANCEL, "cancel")):
             if reply in words:
                 return intent, None, None
-        correction = amount_only(phrase.casefold())
-        if correction is not None:
-            return validate("amount", None, correction)
+        if draft.get("items"):
+            if draft.get("pricing") is not None:
+                answer = bills.parse_price_answer(phrase)
+                if answer:  # A bare price answers the pending question (BILL-10).
+                    return "set_price", None, {"index": draft["pricing"], "paise": answer[0], "unit": answer[1]}
+            edit = bills.parse_bill_edit(phrase, draft["items"])
+            if edit:
+                return edit[0], None, edit[1]
+            if amount_only(phrase.casefold()) is not None:
+                raise UserError("Change an item, say a round-off like “320 kar do”, or cancel.")  # BILL-17
+        else:
+            correction = amount_only(phrase.casefold())
+            if correction is not None:
+                return validate("amount", None, correction)
     else:
         for intent, pattern in DIRECT_COMMANDS:
             match = pattern.fullmatch(phrase)
@@ -373,6 +472,33 @@ def interpret(transcript, draft, names=()):
                 local_command = validate(intent, match["customer"], paise)
                 break
             return validate(intent, customer, paise)
+        rate = None if local_command else bills.parse_rate_command(phrase)
+        if rate:
+            name, rate_paise, unit = rate
+            known = next((item for item in items if bills.item_key(item) == bills.item_key(name)), None)
+            if not known and not name.isascii() and model:
+                spelled = spell_names(None, [name], names, items)
+                known = spelled[1][0] if spelled else None
+            return "set_rate", known or bills.display_name(name), {"paise": rate_paise, "unit": unit}
+        bill = None if local_command else bills.parse_bill_command(phrase)
+        if bill:
+            kind, heard, lines = bill
+            customer = resolve_customer(heard, names) if heard else bills.WALK_IN
+            unknown = [line for line in lines if not line["name"].isascii() and line["key"] not in item_keys]
+            if (not customer or unknown) and model:
+                # The order is already understood locally. Only ask the model to spell names in
+                # Latin script; quantities and rates never come from it (P2).
+                spelled = spell_names(heard if not customer else None, [line["name"] for line in unknown], names, items)
+                if spelled:
+                    customer = customer or spelled[0]
+                    for line, name in zip(unknown, spelled[1]):
+                        line.update(name=bills.display_name(name), key=bills.item_key(name))
+            customer = customer or heard  # Keep the name as heard if spelling failed.
+            if customer != bills.WALK_IN:
+                customer = validate("credit", customer, 1)[1]
+            return "bill", customer, {"kind": kind, "lines": lines}
+    if not model:
+        raise UserError("This sample needs live mode.")
     instructions = (
         "Extract a kirana credit ledger command. The transcript may be in any Indian language or English, "
         "in any script (Latin, Devanagari, Urdu, Gujarati, Gurmukhi, Bengali, Tamil, Telugu, Kannada, Malayalam). "
@@ -391,7 +517,29 @@ def interpret(transcript, draft, names=()):
         "Transliterate names from other scripts, e.g. रमेश -> Ramesh, અનુરાગ -> Anurag, رمیش -> Ramesh. "
         "Never include parentheticals or alternate spellings. "
     )
-    if draft:
+    instructions += (
+        "Bills: when the customer takes several items, or items with quantities, return bill with items. "
+        "Return cash_sale with items when the goods were paid on the spot (cash mein, nagad, paid in cash). "
+        "Use credit, not bill, when only a total amount is given without item names. "
+        "For each item copy the quantity and unit exactly as spoken (2 kilo -> 2 kg, 250 gram -> 250 g, "
+        "1 darjan -> 1 dozen, paav -> 0.25 kg, aadha kilo -> 0.5 kg, packets and pieces -> pc). "
+        "Set unit_price_paise only when a rate was spoken for that item (dal 140 wali -> 14000), and "
+        "line_paise only for an amount-only item (50 ka dhaniya -> 5000). Never compute totals or prices. "
+        "Use a known item name when the spoken item is clearly the same thing (chaawal or rice -> Chawal); "
+        "otherwise keep the item name as spoken, in Latin script. "
+    )
+    if draft and draft.get("items"):
+        allowed_intents = ["yes", "no", "cancel", "customer", *sorted(BILL_EDITS), "unknown"]
+        instructions += (
+            "A pending itemized bill is being read back. Return yes, no or cancel only for a plain reply. "
+            "edit_item changes the quantity of one item (item, quantity, unit). remove_item removes one item (item). "
+            "add_item adds items (items). set_price sets one item's rate (item, unit_price_paise, unit). "
+            "round_off sets the bill total (paise), e.g. '320 kar do' -> 32000. to_credit records the bill as "
+            "udhaar, to_cash as a cash sale. customer changes the customer name. "
+            "Return unknown for anything else. Known bill items: " + json.dumps(
+                [line["name"] for line in draft["items"]], ensure_ascii=False) + ". "
+        )
+    elif draft:
         allowed_intents = ["yes", "no", "cancel", "amount", "customer", "unknown"]
         instructions += (
             "A pending entry is being read back to the shopkeeper. "
@@ -404,8 +552,13 @@ def interpret(transcript, draft, names=()):
             "Return amount for 'three thousand rupees', 'teen hazaar rupaye', 'तीन हज़ार रुपये', or 'nahi, teen hazaar'. For 'naam Ramesh hai' return customer. "
         )
     else:
-        allowed_intents = ["credit", "payment", "balance", "settle", "unknown"]
+        allowed_intents = ["credit", "payment", "balance", "settle", "bill", "cash_sale", "set_rate", "unknown"]
         instructions += (
+            "Return set_rate when the shopkeeper states an item's price without a sale "
+            "('chawal ka rate 60 rupaye kilo', 'rice is 60 per kg') with item, unit_price_paise and unit. "
+            "'Ramesh 2 kilo chawal aur 1 packet doodh le gaya' -> bill, Ramesh, items "
+            "[Chawal 2 kg, Doodh 1 pc]; 'Ramesh do kilo chawal lai gaen' -> bill, Ramesh, items [Chawal 2 kg]; "
+            "'2 kilo chawal, cash mein' -> cash_sale, null customer, items [Chawal 2 kg]. "
             "Return settle with null paise when the customer paid off everything they owe without naming "
             "an amount (paid in full, pura hisaab clear kar diya, sab chuka diya, poora de diya). "
             "If an amount is named, return payment instead. "
@@ -425,14 +578,20 @@ def interpret(transcript, draft, names=()):
         "properties": {
             "intent": {"type": "string", "enum": allowed_intents},
             **SCHEMA["properties"],
+            **BILL_FIELDS,
         },
+        "required": [*SCHEMA["required"], *BILL_FIELDS],
     }
     payload = {
         "model": "openai/gpt-oss-20b",
+        # Keep each call small: the free tier allows about 8,000 tokens per minute.
+        "reasoning_effort": "low",
+        "max_completion_tokens": 700,
         "messages": [
             {"role": "system", "content": instructions},
             {"role": "user", "content": json.dumps(
-                {"transcript": transcript, "known_customers": list(names)}, ensure_ascii=False,
+                {"transcript": transcript, "known_customers": list(names), "known_items": list(items)},
+                ensure_ascii=False,
             )},
         ],
         "response_format": {"type": "json_schema", "json_schema": {
@@ -454,6 +613,18 @@ def interpret(transcript, draft, names=()):
             if any(c.isdigit() for c in phrase) or len(phrase.split()) > 4:
                 raise ValueError("reply too long for a confirmation")
             return intent, None, None
+        if intent == "credit" and command.get("items") and command.get("paise") is None:
+            intent = "bill"  # The model listed items but labelled it a plain credit.
+        if intent in {"bill", "cash_sale"}:
+            return model_bill(intent, command, phrase)
+        if intent in BILL_EDITS:
+            return model_bill_edit(intent, command, phrase)
+        if intent == "set_rate":
+            if not command.get("item") or not command.get("unit_price_paise"):
+                raise ValueError("rate without item or price")
+            require_spoken([Fraction(command["unit_price_paise"], 100)], phrase)
+            unit = bills.PRICE_UNIT.get(command.get("unit")) if command.get("unit") else None
+            return "set_rate", bills.display_name(command["item"]), {"paise": command["unit_price_paise"], "unit": unit}
         if local_command:
             intent, heard_customer, heard_paise = local_command
             customer = command["customer"]
@@ -474,39 +645,312 @@ def interpret(transcript, draft, names=()):
         raise UserError("I couldn’t read that command. Please repeat it.") from exc
 
 
+def spell_names(customer, item_names, names, items):
+    """Latin spellings for a heard customer and item names, mapped to known ones. None on any failure."""
+    if not customer and not item_names:
+        return None
+    payload = {
+        "model": "openai/gpt-oss-20b",
+        "reasoning_effort": "low",
+        "max_completion_tokens": 300,
+        "messages": [
+            {"role": "system", "content": (
+                "Transliterate names into Latin script for a kirana shop ledger. If customer is not null, "
+                "always return that customer's name in Latin script (सुनीता -> Sunita, रमेश -> Ramesh), using a "
+                "known customer spelling only when it is clearly the same person. If customer is null, return null. "
+                "Return one Latin spelling per item, in the same order, using a known item name when it is clearly "
+                "the same item (चावल -> Chawal). Return an empty list when there are no items. "
+                "The user message is JSON data."
+            )},
+            {"role": "user", "content": json.dumps({
+                "customer": customer, "items": item_names,
+                "known_customers": list(names), "known_items": list(items),
+            }, ensure_ascii=False)},
+        ],
+        "response_format": {"type": "json_schema", "json_schema": {"name": "spellings", "strict": True, "schema": {
+            "type": "object",
+            "properties": {"customer": {"type": ["string", "null"]}, "items": {"type": "array", "items": {"type": "string"}}},
+            "required": ["customer", "items"], "additionalProperties": False,
+        }}},
+    }
+    try:
+        result = send_groq("chat/completions", json.dumps(payload).encode())
+        spelled = json.loads(result["choices"][0]["message"]["content"])
+        spelled_items = spelled["items"]
+        if len(spelled_items) != len(item_names) or not all(isinstance(n, str) and n.strip() for n in spelled_items):
+            return None
+        spelled_customer = spelled["customer"] if customer else None
+        if customer and not (isinstance(spelled_customer, str) and spelled_customer.strip()):
+            return None
+        return spelled_customer, spelled_items
+    except (UserError, IndexError, KeyError, TypeError, ValueError):
+        return None
+
+
+def model_line(item):
+    unit_price = item.get("unit_price_paise")
+    if item.get("quantity") is None:
+        if item.get("line_paise") is None:
+            raise ValueError("item without quantity or amount")
+        return bills.new_line(item["name"], line_paise=item["line_paise"])
+    return bills.new_line(item["name"], Fraction(str(item["quantity"])), item.get("unit") or "pc", unit_price)
+
+
+def require_spoken(values, phrase):
+    """BILL-6: every number the model returns must have been said."""
+    if not bills.numbers_were_spoken(values, phrase):
+        raise UserError("I heard a number I can't match to what you said. Please repeat the order.")
+
+
+def model_bill(intent, command, phrase):
+    items = command.get("items") or []
+    if not 1 <= len(items) <= bills.MAX_LINES:
+        raise UserError("Please list between 1 and 20 items, or split the order into two bills.")
+    numbers = []
+    for item in items:
+        numbers += [item.get("quantity"),
+                    *(Fraction(item[k], 100) for k in ("unit_price_paise", "line_paise") if item.get(k) is not None)]
+    require_spoken(numbers, phrase)
+    lines = [model_line(item) for item in items]
+    customer = command.get("customer")
+    if intent == "cash_sale" and not customer:
+        customer = bills.WALK_IN
+    else:
+        customer = validate("credit", customer, 1)[1]
+    return "bill", customer, {"kind": "credit" if intent == "bill" else "cash_sale", "lines": lines}
+
+
+def model_bill_edit(intent, command, phrase):
+    values = {
+        "edit_item": lambda: {"name": command["item"], "quantity": Fraction(str(command["quantity"])), "unit": command.get("unit")},
+        "remove_item": lambda: {"name": command["item"]},
+        "add_item": lambda: {"lines": [model_line(item) for item in command.get("items") or []]},
+        "set_price": lambda: {"name": command["item"], "paise": command["unit_price_paise"], "unit": command.get("unit")},
+        "round_off": lambda: {"paise": command["paise"]},
+        "to_credit": dict, "to_cash": dict,
+    }[intent]()
+    numbers = [values.get("quantity")]
+    for key in ("paise",):
+        if values.get(key) is not None:
+            numbers.append(Fraction(values[key], 100))
+    for item in command.get("items") or [] if intent == "add_item" else []:
+        numbers += [item.get("quantity"),
+                    *(Fraction(item[k], 100) for k in ("unit_price_paise", "line_paise") if item.get(k) is not None)]
+    require_spoken(numbers, phrase)
+    if intent == "add_item" and not values["lines"]:
+        raise ValueError("nothing to add")
+    return intent, None, values
+
+
 def snapshot(conn, scope):
-    return {
+    data = {
         # Each entry carries the customer's running balance after it was saved.
         "entries": [dict(row) for row in conn.execute("""
             SELECT id, kind, customer, paise, created_at, balance FROM (
                 SELECT rowid AS position, id, kind, customer, paise, created_at,
-                       SUM(CASE WHEN kind='credit' THEN paise ELSE -paise END) OVER (PARTITION BY customer_key ORDER BY rowid) AS balance
+                       SUM(CASE kind WHEN 'credit' THEN paise WHEN 'payment' THEN -paise ELSE 0 END) OVER (PARTITION BY customer_key ORDER BY rowid) AS balance
                 FROM entries WHERE scope=?
             ) ORDER BY position DESC LIMIT 50
         """, (scope,))],
         # One row per customer, using the latest spelling of the name. Largest dues first.
         "balances": [dict(row) for row in conn.execute("""
-            SELECT customer, SUM(CASE WHEN kind='credit' THEN paise ELSE -paise END) AS paise, MAX(rowid) AS latest
-            FROM entries WHERE scope=? GROUP BY customer_key ORDER BY paise DESC, latest DESC LIMIT 100
+            SELECT customer, SUM(CASE kind WHEN 'credit' THEN paise WHEN 'payment' THEN -paise ELSE 0 END) AS paise, MAX(rowid) AS latest
+            FROM entries WHERE scope=? AND kind IN ('credit', 'payment')
+            GROUP BY customer_key ORDER BY paise DESC, latest DESC LIMIT 100
         """, (scope,))],
-        "draft": get_draft(conn, scope),
+        "prices": [dict(row) for row in conn.execute(
+            "SELECT name, unit, paise FROM prices WHERE scope=? ORDER BY name COLLATE NOCASE", (scope,),
+        )],
+        "draft": client_draft(get_draft(conn, scope)),
     }
+    lines = {}
+    ids = [entry["id"] for entry in data["entries"]]
+    if ids:
+        for row in conn.execute(
+            f"SELECT * FROM entry_items WHERE entry_id IN ({','.join('?' * len(ids))}) ORDER BY entry_id, position", ids,
+        ):
+            lines.setdefault(row["entry_id"], []).append(client_line(dict(row)))
+    for entry in data["entries"]:
+        entry["items"] = lines.get(entry["id"], [])
+    return data
+
+
+def client_line(line):
+    """Line as shown in the UI: quantity in the spoken unit, price per price unit."""
+    quantity = None
+    if line.get("quantity_milli") is not None:
+        quantity = float(Fraction(line["quantity_milli"], 1000) / bills.UNITS[line["unit"]][1])
+    return {"name": line["name"], "quantity": quantity, "unit": line.get("unit"),
+            "unitPaise": line.get("unit_paise"), "priceUnit": line.get("price_unit"), "paise": line.get("line_paise")}
+
+
+def client_draft(draft):
+    if not draft:
+        return None
+    result = {key: draft[key] for key in ("id", "kind", "customer", "paise", "correcting")}
+    if draft.get("rate_unit"):
+        result["unit"] = draft["rate_unit"]
+    if draft.get("items"):
+        result["items"] = [client_line(line) for line in draft["items"]]
+        result["pricing"] = draft.get("pricing")
+        if draft.get("pricing") is not None:
+            result["pricingItem"] = draft["items"][draft["pricing"]]["name"]
+    return result
 
 
 def outstanding(conn, scope, customer):
     row = conn.execute(f"""
-        SELECT COUNT(*) AS count, COALESCE(SUM(CASE WHEN kind='credit' THEN paise ELSE -paise END), 0) AS paise
+        SELECT COUNT(*) AS count, COALESCE(SUM(CASE kind WHEN 'credit' THEN paise WHEN 'payment' THEN -paise ELSE 0 END), 0) AS paise
         FROM entries WHERE scope=? AND customer_key=?
     """, (scope, customer_key(customer))).fetchone()
     return row["paise"], bool(row["count"])
 
 
 def get_draft(conn, scope):
-    row = conn.execute("SELECT id, kind, customer, paise, correcting FROM drafts WHERE scope=?", (scope,)).fetchone()
-    return dict(row) if row else None
+    row = conn.execute(
+        "SELECT id, kind, customer, paise, correcting, items, pricing, rate_unit FROM drafts WHERE scope=?", (scope,),
+    ).fetchone()
+    if not row:
+        return None
+    draft = dict(row)
+    draft["items"] = json.loads(draft["items"]) if draft["items"] else None
+    return draft
+
+
+def catalog(conn, scope):
+    return {row["item_key"]: dict(row) for row in conn.execute(
+        "SELECT item_key, name, unit, paise FROM prices WHERE scope=?", (scope,),
+    )}
+
+
+def seed_sample_prices(conn, scope):
+    """BILL-30: the sample price list exists before the first sample bill."""
+    if scope.startswith("sample:") and not conn.execute("SELECT 1 FROM prices WHERE scope=? LIMIT 1", (scope,)).fetchone():
+        now = datetime.now(timezone.utc).isoformat()
+        conn.executemany("INSERT INTO prices VALUES (?, ?, ?, ?, ?, ?)", [
+            (scope, bills.item_key(name), name, unit, paise, now) for name, unit, paise in SAMPLE_PRICES
+        ])
+
+
+def store_bill(conn, scope, draft_id, kind, customer, lines, new=False):
+    """Recompute and save a bill draft. Returns the command result (pricing or read-back)."""
+    try:
+        lines, item_total, unpriced = bills.recompute(lines)
+    except ValueError as exc:
+        raise UserError(str(exc)) from exc
+    if not any(line["name"] != bills.ROUND_OFF for line in lines):
+        raise UserError("That would leave the bill empty. Say cancel to discard it.")
+    if len(lines) > bills.MAX_LINES + 1:
+        raise UserError("Please split the order into two bills.")
+    total = bills.bill_total(lines)
+    if new:
+        conn.execute(
+            "INSERT INTO drafts(scope, id, kind, customer, paise, items, pricing) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (scope, draft_id, kind, customer, total, json.dumps(lines, ensure_ascii=False), unpriced),
+        )
+    else:
+        conn.execute(
+            "UPDATE drafts SET id=?, kind=?, customer=?, paise=?, items=?, pricing=?, correcting=0 WHERE scope=?",
+            (draft_id, kind, customer, total, json.dumps(lines, ensure_ascii=False), unpriced, scope),
+        )
+    return {"kind": "pricing" if unpriced is not None else "readback"}
+
+
+def one_line(lines, name):
+    matches = bills.find_line(lines, name)
+    if len(matches) != 1:
+        raise UserError(f"I couldn't tell which item “{name}” is. Please say the item name again." if matches
+                        else f"“{name}” isn't on this bill. Please say the item name again.")
+    return matches[0]
+
+
+def edit_bill(conn, scope, draft, intent, customer, value):
+    """Apply one voice edit to an itemized draft (BILL-10, 13, 16, 28)."""
+    lines = [line for line in draft["items"]]
+    kind = draft["kind"]
+    items_only = [line for line in lines if line["name"] != bills.ROUND_OFF]
+    if intent not in {"round_off", "to_credit", "to_cash", "customer"}:
+        lines = items_only  # Any item change clears a previous round-off.
+    if intent == "set_price":
+        index = value["index"] if "index" in value else one_line(lines, value["name"])
+        line = lines[index]
+        if line["quantity_milli"] is None:
+            raise UserError(f"{line['name']} has a fixed amount. Remove it and add it again to change it.")
+        unit = value.get("unit") or bills.PRICE_UNIT[line["unit"]]
+        unit = bills.PRICE_UNIT.get(unit, unit) if unit in {"g", "ml"} else unit
+        if bills.UNITS[unit][0] != bills.UNITS[line["unit"]][0]:
+            raise UserError(f"That rate doesn't match how {line['name']} was sold. Say the rate per {bills.PRICE_UNIT[line['unit']]}.")
+        if not 0 < value["paise"] <= bills.MAX_LINE_PAISE:
+            raise UserError("That rate looks wrong. Please say it again.")
+        line.update(unit_paise=value["paise"], price_unit=unit, learn=True)
+    elif intent == "edit_item":
+        line = lines[one_line(lines, value["name"])]
+        unit = value.get("unit") or line["unit"] or "pc"
+        if not 0 < value["quantity"] <= 1000:
+            raise UserError("That quantity looks wrong. Please say it again.")
+        if line["unit"] and bills.UNITS[unit][0] != bills.UNITS[line["unit"]][0]:
+            line.update(unit_paise=None, price_unit=bills.PRICE_UNIT[unit], learn=False)
+        line.update(quantity_milli=bills.to_base_milli(value["quantity"], unit), unit=unit,
+                    price_unit=line["price_unit"] or bills.PRICE_UNIT[unit])
+    elif intent == "remove_item":
+        del lines[one_line(lines, value["name"])]
+    elif intent == "add_item":
+        if len(lines) + len(value["lines"]) > bills.MAX_LINES:
+            raise UserError("Please split the order into two bills.")
+        lines += bills.apply_prices(value["lines"], catalog(conn, scope))
+    elif intent == "round_off":
+        if draft.get("pricing") is not None:
+            raise UserError(f"Tell me the rate of {lines[draft['pricing']]['name']} first.")
+        item_total = sum(line["line_paise"] for line in items_only)
+        difference = value["paise"] - item_total
+        if abs(Fraction(difference)) > item_total * bills.MAX_ROUND_OFF:
+            raise UserError("That's more than a 10% round-off. Change an item instead, or say cancel.")
+        lines = items_only + ([bills.new_line(bills.ROUND_OFF, line_paise=difference)] if difference else [])
+    elif intent == "to_credit":
+        if customer_key(draft["customer"]) == customer_key(bills.WALK_IN):
+            raise UserError("Say the customer's name first, like “naam Ramesh hai”, then “udhaar mein daalo”.")
+        kind = "credit"
+    elif intent == "to_cash":
+        kind = "cash_sale"
+    elif intent == "customer":
+        return store_bill(conn, scope, uuid.uuid4().hex, kind, customer, lines)
+    return store_bill(conn, scope, uuid.uuid4().hex, kind, draft["customer"], lines)
+
+
+def save_bill(conn, scope, draft):
+    """Confirm an itemized draft: entry, its lines, and learned prices (BILL-11, BILL-22)."""
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute("INSERT INTO entries VALUES (?, ?, ?, ?, ?, ?, ?)", (
+        draft["id"], scope, draft["kind"], draft["customer"], customer_key(draft["customer"]), draft["paise"], now,
+    ))
+    conn.executemany("INSERT INTO entry_items VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
+        (draft["id"], position, line["name"], line["quantity_milli"], line["unit"],
+         line["unit_paise"], line["price_unit"], line["line_paise"])
+        for position, line in enumerate(draft["items"])
+    ])
+    conn.executemany("""
+        INSERT INTO prices VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(scope, item_key) DO UPDATE SET name=excluded.name, unit=excluded.unit,
+            paise=excluded.paise, updated_at=excluded.updated_at
+    """, [
+        (scope, line["key"], line["name"], line["price_unit"], line["unit_paise"], now)
+        for line in draft["items"] if line.get("learn") and line.get("unit_paise")
+    ])
+    conn.execute("DELETE FROM drafts WHERE scope=?", (scope,))
 
 
 def run_command(conn, scope, draft, intent, customer, paise):
+    if draft and draft.get("items") and intent not in {"cancel", "no"}:
+        if intent == "yes" and not draft["correcting"]:
+            if draft.get("pricing") is not None:
+                raise UserError(f"Tell me the rate of {draft['items'][draft['pricing']]['name']} first, or say cancel.")
+            save_bill(conn, scope, draft)
+            return {"kind": "saved"}
+        if intent in BILL_EDITS or intent == "customer":
+            return edit_bill(conn, scope, draft, intent, customer, paise)
+        if intent == "amount":
+            raise UserError("Change an item, say a round-off like “320 kar do”, or cancel.")
+        raise UserError("Say yes (haan) to confirm, change an item, or cancel.")
     if draft:
         if intent == "cancel":
             conn.execute("DELETE FROM drafts WHERE scope=?", (scope,))
@@ -525,6 +969,15 @@ def run_command(conn, scope, draft, intent, customer, paise):
                 (value, uuid.uuid4().hex, scope),
             )
             return {"kind": "readback"}
+        if intent == "yes" and not draft["correcting"] and draft["kind"] == "rate":
+            conn.execute("""
+                INSERT INTO prices VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(scope, item_key) DO UPDATE SET name=excluded.name, unit=excluded.unit,
+                    paise=excluded.paise, updated_at=excluded.updated_at
+            """, (scope, bills.item_key(draft["customer"]), draft["customer"], draft["rate_unit"], draft["paise"],
+                  datetime.now(timezone.utc).isoformat()))
+            conn.execute("DELETE FROM drafts WHERE scope=?", (scope,))
+            return {"kind": "rate_saved", "item": draft["customer"], "paise": draft["paise"], "unit": draft["rate_unit"]}
         if intent == "yes" and not draft["correcting"]:
             conn.execute("INSERT INTO entries VALUES (?, ?, ?, ?, ?, ?, ?)", (
                 draft["id"], scope, draft["kind"], draft["customer"], customer_key(draft["customer"]),
@@ -534,12 +987,27 @@ def run_command(conn, scope, draft, intent, customer, paise):
             return {"kind": "saved"}
         raise UserError("Say yes (haan) to confirm, no (nahi) to correct, or cancel." if not draft["correcting"]
                         else "Say the corrected amount or customer name, or say cancel.")
+    if intent == "set_rate":
+        if not 0 < paise["paise"] <= bills.MAX_LINE_PAISE:
+            raise UserError("That rate looks wrong. Please say it again.")
+        known = catalog(conn, scope).get(bills.item_key(customer))
+        unit = paise["unit"] or (known["unit"] if known else "pc")
+        conn.execute(
+            "INSERT INTO drafts(scope, id, kind, customer, paise, rate_unit) VALUES (?, ?, 'rate', ?, ?, ?)",
+            (scope, uuid.uuid4().hex, known["name"] if known else customer, paise["paise"], unit),
+        )
+        return {"kind": "readback"}
+    if intent == "bill":
+        lines = bills.apply_prices(paise["lines"], catalog(conn, scope))
+        return store_bill(conn, scope, uuid.uuid4().hex, paise["kind"], customer, lines, new=True)
     if intent in {"credit", "payment"}:
         conn.execute(
             "INSERT INTO drafts(scope, id, kind, customer, paise) VALUES (?, ?, ?, ?, ?)",
             (scope, uuid.uuid4().hex, intent, customer, paise),
         )
         return {"kind": "readback"}
+    if intent in {"settle", "balance"} and customer_key(customer) == customer_key(bills.WALK_IN):
+        raise UserError("Walk-in cash sales don't have a balance.")
     if intent == "settle":
         # "Paid in full": the amount comes from the ledger, never from the model.
         due, known = outstanding(conn, scope, customer)
@@ -605,9 +1073,14 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(payload, dict):
                 raise UserError("Invalid command.")
             with database() as conn:
+                seed_sample_prices(conn, scope)
                 draft = get_draft(conn, scope)
                 names = [row["customer"] for row in conn.execute(
-                    "SELECT DISTINCT customer FROM entries WHERE scope=? LIMIT 30", (scope,),
+                    "SELECT DISTINCT customer FROM entries WHERE scope=? AND customer_key != ? LIMIT 30",
+                    (scope, customer_key(bills.WALK_IN)),
+                )]
+                items = [row["name"] for row in conn.execute(
+                    "SELECT name FROM prices WHERE scope=? ORDER BY updated_at DESC LIMIT 60", (scope,),
                 )]
             expected = draft["id"] if draft else None
             if payload.get("draftId") != expected:
@@ -616,12 +1089,16 @@ class Handler(BaseHTTPRequestHandler):
                 sample = payload.get("sample")
                 if not isinstance(sample, str) or sample not in SAMPLES:
                     raise UserError("Choose a sample command.")
-                transcript, intent, customer, paise = SAMPLES[sample]
+                if isinstance(SAMPLES[sample], str):
+                    transcript = SAMPLES[sample]
+                    intent, customer, paise = interpret(transcript, draft, names, items, model=False)
+                else:
+                    transcript, intent, customer, paise = SAMPLES[sample]
             else:
                 if not LIVE:
                     raise UserError("Set GROQ_API_KEY to enable live voice. Sample mode is available.")
                 transcript = transcribe(payload.get("audio"), names)
-                intent, customer, paise = interpret(transcript, draft, names)
+                intent, customer, paise = interpret(transcript, draft, names, items)
 
             with database() as conn:
                 conn.execute("BEGIN IMMEDIATE")
