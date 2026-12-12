@@ -1,6 +1,6 @@
 # DukaanVoice
 
-DukaanVoice is a voice-operated customer credit ledger. Use the microphone to record credit, log payments, or check a balance. The app reads an entry back and saves it after spoken confirmation.
+DukaanVoice is a voice-operated customer credit ledger. Use the microphone to record credit, log payments, or check a balance. The app saves complete entries automatically.
 
 ## Run with Docker Compose
 
@@ -24,10 +24,10 @@ Keep number normalization immediately before TTS tokenization. Spell out amounts
 
 Speak a whole order, for example "Ramesh 2 kilo chawal, 1 kilo arhar dal aur 2 packet doodh le gaya". The command model lists the items it heard. The server prices them from the shop's rate chart, converts units (g → kg, dozen → pieces) and computes every total in [backend/bills.py](backend/bills.py). Any quantity or rate the model returns that wasn't spoken is refused.
 
-- **New item:** the app asks "Sabun: what is the rate?" and remembers the answer once the bill is confirmed.
-- **Set a rate directly:** "Chawal ka rate 65 rupaye kilo", or announce today's price: "aloo 5rs kilo k hisab se aaj bechunga", "aaj tamatar 40 rupaye kilo". Confirmed with a spoken yes.
-- **Rates learn themselves:** a rate said inside an order, or given when the app asks, is saved once that bill is confirmed and used for every later bill.
-- **Edit before confirming:** "dal do kilo", "chawal 65 ka", "Parle-G hatao", "aur 1 sabun", or round off with "320 kar do".
+- **New item:** the app asks "Sabun: what is the rate?" and remembers the answer when it saves the bill.
+- **Set a rate directly:** "Chawal ka rate 65 rupaye kilo", or announce today's price: "aloo 5rs kilo k hisab se aaj bechunga", "aaj tamatar 40 rupaye kilo". The app saves the rate automatically.
+- **Rates from orders:** a rate said inside an order, or given when the app asks, is saved with the bill and used for later bills.
+- **Edit a pending bill:** say "dal do kilo", "chawal 65 ka", or "Parle-G hatao" while the app is still waiting for a rate. With spoken confirmation enabled, you can also edit or round off a complete bill before saving it.
 - **Cash sales:** "…cash mein" records the sale without changing any balance.
 
 See [specs/](specs/) for the full requirements.
