@@ -26,6 +26,7 @@ class PartPaymentTests(unittest.TestCase):
     def test_bill_and_part_payment_in_one_sentence(self):
         for phrase in ("Ramesh 1 kilo chawal aur 5 kilo aloo le gaya, par 50 hi de paya",
                        "रमेश 1 किलो चावल और 5 किलो आलू ले गया लेकिन 50 रुपये ही दिए",
+                       "रमेश एक किलो चावल और पाँच किलो आलू ले गया पर पचास रुपये ही दिए",
                        "रमेश 1 किलो चावल और 5 किलो आलू ले गया, पचास दे गया"):
             with self.subTest(phrase=phrase):
                 with app.database() as conn:

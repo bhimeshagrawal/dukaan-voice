@@ -347,7 +347,8 @@ PAYMENT_TAIL = re.compile(
     r"|\s+(?:lekin|par|pr|magar|but|aur|और|लेकिन|पर|मगर|बट)\s+(?:(?:usne|wo|woh|vo|उसने|वो|वह)\s+)?"
     r"|\s+(?:usne|wo|woh|vo|उसने|वो|वह)\s+)"
     r"(?:(?:abhi|अभी|bas|बस|sirf|सिर्फ|filhal|फिलहाल|फ़िलहाल|is samay|इस समय|is waqt|इस वक्त|इस वक़्त|abhi ke liye|अभी के लिए)\s+)*"
-    rf"(?P<amount>(?:₹|rs\.?\s*)?\d[\d,]*(?:\.\d{{1,2}})?\s*(?:{RUPEE_WORD}|rs\.?)?|(?:\S+ ){{0,2}}\S+?(?: (?:{RUPEE_WORD}))?)"
+    # Leave a trailing "hi" or "ही" for the payment qualifier below.
+    rf"(?P<amount>(?:₹|rs\.?\s*)?\d[\d,]*(?:\.\d{{1,2}})?\s*(?:{RUPEE_WORD}|rs\.?)?|(?:\S+ ){{0,2}}?\S+?(?: (?:{RUPEE_WORD}))?)"
     r"\s+(?:(?:hi|ही|only|bas|बस)\s+)?"
     r"(?:de (?:gaya|gayi|gaye|gya|diya|diye|di|paya|payi|sakta hai|sakti hai|sake|dega|degi)|diya|diye|di|dega|degi"
     r"|दे (?:गया|गई|गयी|गए|दिया|दिए|दी|पाया|पाई|सकता है|सकती है|सका|सकी)|दिया|दिए|दिये|दी|देगा|देगी"
