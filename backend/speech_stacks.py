@@ -10,9 +10,11 @@ import threading
 from pathlib import Path
 
 if __package__:
-    from .errors import UserError
+    from .errors import SpeechSetupError, UserError
+    from .languages import REGISTRY
 else:
-    from errors import UserError
+    from errors import SpeechSetupError, UserError
+    from languages import REGISTRY
 
 
 WORKER = Path(__file__).with_name("speech_worker.py")
@@ -21,11 +23,12 @@ WORKER = Path(__file__).with_name("speech_worker.py")
 class SpeechWorker:
     """Keep one model warm in a dedicated process."""
 
-    def __init__(self, stage, label):
+    def __init__(self, stage, label, lazy=False):
         self.stage = stage
         self.label = label
         self.process = None
         self.lock = threading.Lock()
+        self.lazy = lazy
 
     def start(self):
         try:
@@ -38,7 +41,7 @@ class SpeechWorker:
                 raise UserError(response["error"])
         except (OSError, ValueError, UserError) as exc:
             self.close()
-            raise UserError(f"Could not start {self.label}. {exc}") from exc
+            raise SpeechSetupError(f"Could not start {self.label}. {exc}") from exc
 
     def _read(self, timeout):
         if not select.select([self.process.stdout], [], [], timeout)[0]:
@@ -50,6 +53,8 @@ class SpeechWorker:
 
     def request(self, **payload):
         with self.lock:
+            if self.lazy and not self.process:
+                self.start()
             if not self.process or self.process.poll() is not None:
                 raise UserError(f"{self.label} is unavailable. Restart the application.")
             try:
@@ -83,6 +88,7 @@ class SpeechWorker:
 class SpeechStack:
     def __init__(self):
         self.stt = SpeechWorker("stt", "SraVaani-1.0")
+        self.indicconformer = SpeechWorker("indicconformer", "IndicConformer", lazy=True)
         self.tts = SpeechWorker("tts", "Indic Parler-TTS")
         # LOCAL_TTS=off skips loading Parler (several GB, slower than real time on CPU).
         # The browser then speaks replies with its own voice.
@@ -97,9 +103,13 @@ class SpeechStack:
             self.close()
             raise
 
-    def transcribe(self, wav):
+    def transcribe(self, wav, language=None):
+        worker = self.indicconformer if REGISTRY.get(language, {}).get("asr") == "indicconformer" else self.stt
+        payload = {"audio": base64.b64encode(wav).decode()}
+        if language:
+            payload["language"] = language
         try:
-            result = self.stt.request(audio=base64.b64encode(wav).decode())
+            result = worker.request(**payload)
             return result["text"], result["language"]
         except (OSError, ValueError, KeyError) as exc:
             raise UserError("The speech model could not read the recording.") from exc
@@ -115,4 +125,5 @@ class SpeechStack:
 
     def close(self):
         self.tts.close()
+        self.indicconformer.close()
         self.stt.close()

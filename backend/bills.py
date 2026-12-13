@@ -3,9 +3,17 @@
 Everything here is deterministic. The language model may extract item lines, but every
 quantity conversion, line total and bill total is computed in this module (principle P2).
 """
+import json
 import re
 import unicodedata
+from collections import defaultdict
 from fractions import Fraction
+from pathlib import Path
+
+if __package__:
+    from .errors import UserError
+else:
+    from errors import UserError
 
 MAX_LINES = 20                 # BILL-5
 MAX_LINE_PAISE = 10_000_000    # ₹1,00,000 per line (BILL-5)
@@ -142,6 +150,46 @@ def item_key(name):
 
 
 COMMON_ITEMS = {item_key(hindi): latin for hindi, latin in COMMON_ITEMS.items()}
+GROCERY_DATA = Path(__file__).resolve().parents[1] / "frontend" / "src" / "i18n"
+GROCERY_ALIASES = json.loads((GROCERY_DATA / "groceryAliases.json").read_text(encoding="utf-8"))
+GROCERY_LABELS = json.loads((GROCERY_DATA / "groceryLabels.json").read_text(encoding="utf-8"))
+ALIAS_KEYS = {item_key(alias): item_key(key) for key, aliases in GROCERY_ALIASES.items() for alias in aliases}
+
+# Store every candidate group. A shared regional name must not hide a second matching rate.
+GROCERY_TERMS = defaultdict(set)
+for alias, group in ALIAS_KEYS.items():
+    GROCERY_TERMS[alias].add(group)
+for name, labels in GROCERY_LABELS.items():
+    key = item_key(name)
+    group = ALIAS_KEYS.get(key, key)
+    for label in labels.values():
+        GROCERY_TERMS[item_key(label)].add(group)
+for alias, name in COMMON_ITEMS.items():
+    key = item_key(name)
+    GROCERY_TERMS[alias].add(ALIAS_KEYS.get(key, key))
+
+
+def grocery_keys(name):
+    """Alias groups for matching only; never use them as persisted rate keys."""
+    key = item_key(name)
+    return GROCERY_TERMS.get(key, {key})
+
+
+def catalog_item(key, catalog):
+    """Find an exact rate or one equivalent record in this shop's catalog."""
+    if key in catalog:
+        return catalog[key]
+    groups = grocery_keys(key)
+    matches = [record for stored_key, record in catalog.items() if grocery_keys(stored_key) & groups]
+    if len(matches) > 1:
+        names = " or ".join(f"“{record['name']}”" for record in matches)
+        raise UserError(f"“{key}” matches more than one item. Please say the exact name: {names}.")
+    return matches[0] if matches else None
+
+
+def grocery_names(name):
+    groups = grocery_keys(name)
+    return (name, *groups, *(term for term, keys in GROCERY_TERMS.items() if keys & groups))
 
 
 def display_name(name):
@@ -229,14 +277,16 @@ def new_line(name, quantity=None, unit=None, unit_paise=None, price_unit=None, l
 
 
 def apply_prices(lines, catalog):
-    """Fill missing prices from the price list (BILL-9). catalog: key -> {name, unit, paise}."""
+    """Resolve bill items against the shop's price list and fill compatible missing rates."""
     for line in lines:
-        if line["name"] == ROUND_OFF or line["quantity_milli"] is None or line["unit_paise"] is not None:
+        if line["name"] == ROUND_OFF:
             continue
-        known = catalog.get(line["key"])
-        if known and UNITS[known["unit"]][0] == UNITS[line["unit"]][0]:
+        known = catalog_item(line["key"], catalog)
+        if not known:
+            continue
+        line.update(key=known["item_key"], name=known["name"])
+        if line["quantity_milli"] is not None and line["unit_paise"] is None and UNITS[known["unit"]][0] == UNITS[line["unit"]][0]:
             line["unit_paise"], line["price_unit"], line["learn"] = known["paise"], known["unit"], False
-            line["name"] = known["name"]
     return lines
 
 
@@ -461,6 +511,11 @@ def find_line(lines, spoken):
     exact = [i for i, line in enumerate(lines) if line["name"] != ROUND_OFF and line["key"] == key]
     if exact:
         return exact
+    groups = grocery_keys(key)
+    aliases = [i for i, line in enumerate(lines)
+               if line["name"] != ROUND_OFF and grocery_keys(line["key"]) & groups]
+    if aliases:
+        return aliases
     words = set(key.split())
     return [i for i, line in enumerate(lines)
             if line["name"] != ROUND_OFF and words <= set(line["key"].split())]
