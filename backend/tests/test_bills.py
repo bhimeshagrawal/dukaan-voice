@@ -112,6 +112,29 @@ class OrderTests(LedgerCase):
         self.assertEqual([(i["name"], i["paise"]) for i in ledger["draft"]["items"]],
                          [("Chawal", 12000), ("Doodh", 3000)])
 
+    def test_localized_item_labels_find_the_same_saved_rate(self):
+        examples = (
+            ("சுனிதா 2 கிலோ அரிசி கடனாக வாங்கினார்", "சுனிதா", "அரிசி", "Arisi"),
+            ("সুনীতা 2 কেজি চাল বাকিতে কিনেছেন", "সুনীতা", "চাল", "Chal"),
+            ("సునీత 2 కిలోల బియ్యం అరువుగా తీసుకుంది", "సునీత", "బియ్యం", "Biyyam"),
+        )
+        for transcript, customer, name, model_name in examples:
+            with self.subTest(name=name):
+                _, ledger = self.say(transcript, reply("bill", customer, "Sunita",
+                                                       items=[item(name, "2", "kg", name=model_name)]))
+                line = ledger["draft"]["items"][0]
+                self.assertEqual((line["name"], line["paise"]), ("Chawal", 12000))
+                self.say("cancel")
+
+    def test_model_cannot_choose_between_two_rates_for_a_shared_regional_label(self):
+        with app.database() as conn:
+            conn.executemany("INSERT INTO prices VALUES (?, ?, ?, 'kg', ?, '2026-01-01')",
+                             [(SCOPE, "cheeni", "Cheeni", 4500), (SCOPE, "shakkar", "Shakkar", 5500)])
+        with self.assertRaisesRegex(UserError, "matches more than one item"):
+            self.say("சுனிதா 1 கிலோ சர்க்கரை வாங்கினார்", reply("bill", "சுனிதா", "Sunita",
+                                                            items=[item("சர்க்கரை", "1", "kg", name="Cheeni")]))
+        self.assertIsNone(self.ledger()["draft"])
+
     def test_exact_english_rate_wins_without_merging_existing_items(self):
         with app.database() as conn:
             conn.execute("INSERT INTO prices VALUES (?, 'rice', 'Rice', 'kg', 9000, '2026-01-01')", (SCOPE,))
@@ -338,6 +361,20 @@ class LocalRulesTests(unittest.TestCase):
         self.assertEqual(self.local("Ramesh ne 500 jama kiye"), ("payment", "Ramesh", 50000))
         self.assertEqual(self.local("सुनीता ने पाँच सौ रुपये दिए", names=()), ("payment", "Sunita", 50000))
         self.assertEqual(self.local("भीमेश का कितना बाकी है"), ("balance", "Bhimesh", None))
+
+    def test_taking_money_and_returning_money_have_opposite_directions(self):
+        examples = (
+            ("भीमेश तीन सौ रुपए वापस ले गया यार", "credit"),
+            ("Bhimesh 300 wapas le gaya yaar", "credit"),
+            ("Bhimesh took 300rs", "credit"),
+            ("Bhimesh borrowed three hundred rupees from me", "credit"),
+            ("भीमेश तीन सौ रुपए वापस दे गया यार", "payment"),
+            ("भीमेश से तीन सौ रुपए वापस लिए", "payment"),
+            ("Bhimesh paid back three hundred rupees", "payment"),
+        )
+        for phrase, intent in examples:
+            with self.subTest(phrase=phrase):
+                self.assertEqual(self.local(phrase), (intent, "Bhimesh", 30000))
 
     def test_hindi_order_with_rates_before_quantities(self):
         intent, customer, value = self.local(

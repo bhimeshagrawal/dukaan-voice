@@ -107,7 +107,10 @@ TRANSACTION_DIRECTION = """Determine who gave the money:
 - payment: the shopkeeper received money from the customer, or the customer gave, deposited or repaid it.
   In Hindi, ने can mark the customer as the giver, and से can mark the customer as the source.
 Examples: "Ramesh 500 le gaya" or "lekar gaya" (took) is credit. "Ramesh 500 de gaya" (gave) is payment.
-"Ramesh se 500 liye" is payment."""
+"Ramesh se 500 liye" is payment. "वापस" (back) does not determine the direction:
+"भीमेश तीन सौ रुपए वापस ले गया" is credit because Bhimesh took the money.
+"भीमेश तीन सौ रुपए वापस दे गया" is payment because Bhimesh gave it back.
+"Bhimesh took 300 rupees" is credit; "Bhimesh paid back 300 rupees" is payment."""
 
 NEW_COMMAND = f"""The shopkeeper is giving a new ledger command.
 {TRANSACTION_DIRECTION}
@@ -228,6 +231,9 @@ def resolve_item(transcript, spoken, transliterated, items):
         # The bill or rate lookup will try the shop's explicit aliases if no exact item exists.
         return bills.display_name(spoken)
     name = bills.COMMON_ITEMS.get(key)
+    if not name and key in bills.GROCERY_TERMS:
+        # A known label is matched to the chart later; the model cannot choose between aliases.
+        return spoken
     if not name and isinstance(transliterated, str):
         name = transliterated.strip()
     return known.get(bills.item_key(name), bills.display_name(name)) if name else spoken

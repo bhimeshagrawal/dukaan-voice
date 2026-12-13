@@ -1,4 +1,4 @@
-import { customers, items, ledgerName } from "../../i18n/ledgerNames.js";
+import { localizedCustomerName, localizedItemName } from "../../i18n/ledgerNames.js";
 import languages from "../../i18n/languages.json";
 
 const formatters = new Map();
@@ -42,11 +42,11 @@ export function lineDetail(t, language, line) {
 }
 
 export function lineName(t, language, name) {
-  return name === "Round-off" ? t("roundOff") : ledgerName(language, items, name);
+  return name === "Round-off" ? t("roundOff") : localizedItemName(language, name);
 }
 
 export function customerName(t, language, name) {
-  return name === "Walk-in" ? t("walkIn") : ledgerName(language, customers, name);
+  return name === "Walk-in" ? t("walkIn") : localizedCustomerName(language, name);
 }
 
 export function kindLabel(t, kind) {

@@ -29,20 +29,24 @@ SMALL_NUMBERS = {
     "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पाँच": 5, "पांच": 5,
 }
 
-AMOUNT_UNITS = {"sau": 100, "सौ": 100, "hazaar": 1000, "hazar": 1000, "हजार": 1000, "हज़ार": 1000}
+AMOUNT_UNITS = {"sau": 100, "सौ": 100, "hazaar": 1000, "hazar": 1000, "हजार": 1000, "हज़ार": 1000,
+                "hundred": 100, "thousand": 1000}
 
 RUPEE_NUMBER = r"[0-9][0-9,]*(?:\.[0-9]{1,2})?"
 
 RUPEE_WORD = r"rupees?|rupaye|rupay|रुपये|रुपए|रुपया|रुपय|રૂપે|રૂપિયા|રુપિયા"
 
 CUSTOMER_PHRASE = r"(?P<customer>[^\d₹,.!?;:।]+?)"
+ENGLISH_CUSTOMER = r"(?P<customer>(?!(?:i|you|he|she|it|we|they|someone) )[a-z]+(?:[-'][a-z]+)*)"
 
 AMOUNT_PHRASE = (
     rf"(?P<amount>(?:₹|rs\.?\s*)?\d[\d,]*(?:\.\d{{1,2}})?\s*(?:{RUPEE_WORD}|rs\.?)?"
-    rf"|\S+ (?:sau|hazaar|hazar|सौ|हजार|हज़ार)(?: (?:{RUPEE_WORD}))?)"
+    rf"|\S+ (?:{'|'.join(AMOUNT_UNITS)})(?: (?:{RUPEE_WORD}))?)"
 )
 
 GOODS = r"(?:(?:ka|का) )?(?:(?:saamaan|samaan|saman|सामान|maal|माल|udhaar|udhar|उधार) )?"
+
+BACK = r"(?:(?:[wv]a{1,2}p[ai]s|वापस|वापिस) )?"
 
 TOOK_AWAY = r"(?:le(?: ?ka?r|ke)? (?:gaya|gayi|gaye|gya|gyi|gye)|ले(?: ?कर|के)? (?:गया|गई|गयी|गए|गये))"
 
@@ -64,29 +68,36 @@ DIRECT_COMMANDS = (
         rf"{CUSTOMER_PHRASE} (?:ko|को) (?P<amount>.+?) (?:ka|का) (?:udhaar|udhar|उधार) (?:diya|दिया)",
         re.IGNORECASE,
     )),
-    # "Ramesh 500 lekar gaya", "Ramesh 500 ka saamaan le gaya"
+    # "Ramesh 500 lekar gaya", "Ramesh 500 ka saamaan le gaya", "भीमेश तीन सौ रुपए वापस ले गया"
     ("credit", re.compile(
-        rf"{CUSTOMER_PHRASE} (?:(?:ne|ने) )?{AMOUNT_PHRASE} {GOODS}{TOOK_AWAY}", re.IGNORECASE,
+        rf"{CUSTOMER_PHRASE} (?:(?:ne|ने) )?{AMOUNT_PHRASE} {GOODS}{BACK}{TOOK_AWAY}", re.IGNORECASE,
     )),
     # "Ramesh ne 500 ka udhaar liya"
     ("credit", re.compile(
-        rf"{CUSTOMER_PHRASE} (?:ne|ने) {AMOUNT_PHRASE} {GOODS}{TOOK}", re.IGNORECASE,
+        rf"{CUSTOMER_PHRASE} (?:ne|ने) {AMOUNT_PHRASE} {GOODS}{BACK}{TOOK}", re.IGNORECASE,
     )),
     # "Ramesh 500 de gaya", "Ramesh ne 500 jama kiye"
     ("payment", re.compile(
-        rf"{CUSTOMER_PHRASE} (?:(?:ne|ने) )?{AMOUNT_PHRASE} {PAID_AWAY}", re.IGNORECASE,
+        rf"{CUSTOMER_PHRASE} (?:(?:ne|ने) )?{AMOUNT_PHRASE} {BACK}{PAID_AWAY}", re.IGNORECASE,
     )),
     # "Ramesh ne 500 diye"
     ("payment", re.compile(
-        rf"{CUSTOMER_PHRASE} (?:ne|ने) {AMOUNT_PHRASE} {GAVE}", re.IGNORECASE,
+        rf"{CUSTOMER_PHRASE} (?:ne|ने) {AMOUNT_PHRASE} {BACK}{GAVE}", re.IGNORECASE,
     )),
     # "Ramesh se 500 liye" (shopkeeper received money from Ramesh)
     ("payment", re.compile(
-        rf"{CUSTOMER_PHRASE} (?:se|से) {AMOUNT_PHRASE} {RECEIVED}", re.IGNORECASE,
+        rf"{CUSTOMER_PHRASE} (?:se|से) {AMOUNT_PHRASE} {BACK}{RECEIVED}", re.IGNORECASE,
     )),
     ("payment", re.compile(
         rf"{CUSTOMER_PHRASE} (?:ne|ने) (?P<amount>(?:₹|rs\.?\s+).+?|.+? (?:{RUPEE_WORD})) (?:de |दे )?(?:diye|दिए|दिये)",
         re.IGNORECASE,
+    )),
+    ("credit", re.compile(
+        rf"{ENGLISH_CUSTOMER} (?:borrowed|took(?: back)?) {AMOUNT_PHRASE}(?: from (?:me|the shop))?",
+        re.IGNORECASE,
+    )),
+    ("payment", re.compile(
+        rf"{ENGLISH_CUSTOMER} (?:paid back|paid me|repaid|gave me) {AMOUNT_PHRASE}", re.IGNORECASE,
     )),
     ("balance", re.compile(
         rf"{CUSTOMER_PHRASE} (?:ka|का) (?:kitna|कितना) (?:baaki|baki|बाकी) (?:hai|है)",
@@ -105,7 +116,8 @@ def amount_only(phrase):
     if tokens and re.fullmatch(rf"{RUPEE_WORD}|rs\.?", tokens[-1]):
         tokens.pop()
     if len(tokens) == 2 and tokens[1] in AMOUNT_UNITS:
-        count = int(tokens[0]) if re.fullmatch(r"\d{1,2}", tokens[0]) else SMALL_NUMBERS.get(tokens[0])
+        count = (int(tokens[0]) if re.fullmatch(r"\d{1,2}", tokens[0])
+                 else SMALL_NUMBERS.get(tokens[0], bills.QUANTITY_WORDS.get(tokens[0])))
         if count is not None:
             return 100 * count * AMOUNT_UNITS[tokens[1]]
     return None
@@ -178,10 +190,10 @@ def resolve_customer(heard, names):
 
 
 def known_line_names(lines, items):
-    """Give every local line a Latin name: a known item, a common item, or the name in Latin letters."""
+    """Preserve known item names and aliases; transliterate unfamiliar Devanagari labels."""
     keys = {bills.item_key(name): name for name in items}
     for line in lines:
-        if not line["name"].isascii() and line["key"] not in keys:
+        if not line["name"].isascii() and line["key"] not in keys and line["key"] not in bills.GROCERY_TERMS:
             latin = transliterate(line["name"])
             if not latin:
                 return False
@@ -192,11 +204,15 @@ def known_line_names(lines, items):
 
 
 def new_command(phrase, names, items):
+    direct_phrase = re.sub(r",? (?:yaar|यार)$", "", phrase, flags=re.IGNORECASE)
     for intent, pattern in DIRECT_COMMANDS:
-        match = pattern.fullmatch(phrase)
+        match = pattern.fullmatch(direct_phrase)
         if not match:
             continue
-        customer = resolve_customer(match["customer"], names)
+        heard = match["customer"]
+        if re.search(r" (?:ne|ने|se|से|ko|को)$", heard, re.IGNORECASE):
+            continue  # Do not let a role marker become part of the customer's name.
+        customer = resolve_customer(heard, names)
         amount = match.groupdict().get("amount", "")
         paise = amount_only(amount.casefold()) if amount else None
         if not customer or (amount and paise is None):

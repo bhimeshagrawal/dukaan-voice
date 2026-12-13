@@ -6,6 +6,7 @@ quantity conversion, line total and bill total is computed in this module (princ
 import json
 import re
 import unicodedata
+from collections import defaultdict
 from fractions import Fraction
 from pathlib import Path
 
@@ -149,26 +150,37 @@ def item_key(name):
 
 
 COMMON_ITEMS = {item_key(hindi): latin for hindi, latin in COMMON_ITEMS.items()}
-GROCERY_ALIASES = json.loads(
-    (Path(__file__).resolve().parents[1] / "frontend" / "src" / "i18n" / "groceryAliases.json").read_text(encoding="utf-8")
-)
-ALIAS_KEYS = {item_key(alias): key for key, aliases in GROCERY_ALIASES.items() for alias in aliases}
+GROCERY_DATA = Path(__file__).resolve().parents[1] / "frontend" / "src" / "i18n"
+GROCERY_ALIASES = json.loads((GROCERY_DATA / "groceryAliases.json").read_text(encoding="utf-8"))
+GROCERY_LABELS = json.loads((GROCERY_DATA / "groceryLabels.json").read_text(encoding="utf-8"))
+ALIAS_KEYS = {item_key(alias): item_key(key) for key, aliases in GROCERY_ALIASES.items() for alias in aliases}
 
-
-def grocery_key(name):
-    """Alias group for matching only; never use this as a persisted rate key."""
+# Store every candidate group. A shared regional name must not hide a second matching rate.
+GROCERY_TERMS = defaultdict(set)
+for alias, group in ALIAS_KEYS.items():
+    GROCERY_TERMS[alias].add(group)
+for name, labels in GROCERY_LABELS.items():
     key = item_key(name)
-    if key in COMMON_ITEMS:
-        key = item_key(COMMON_ITEMS[key])
-    return ALIAS_KEYS.get(key, key)
+    group = ALIAS_KEYS.get(key, key)
+    for label in labels.values():
+        GROCERY_TERMS[item_key(label)].add(group)
+for alias, name in COMMON_ITEMS.items():
+    key = item_key(name)
+    GROCERY_TERMS[alias].add(ALIAS_KEYS.get(key, key))
+
+
+def grocery_keys(name):
+    """Alias groups for matching only; never use them as persisted rate keys."""
+    key = item_key(name)
+    return GROCERY_TERMS.get(key, {key})
 
 
 def catalog_item(key, catalog):
     """Find an exact rate or one equivalent record in this shop's catalog."""
     if key in catalog:
         return catalog[key]
-    family = grocery_key(key)
-    matches = [record for stored_key, record in catalog.items() if grocery_key(stored_key) == family]
+    groups = grocery_keys(key)
+    matches = [record for stored_key, record in catalog.items() if grocery_keys(stored_key) & groups]
     if len(matches) > 1:
         names = " or ".join(f"“{record['name']}”" for record in matches)
         raise UserError(f"“{key}” matches more than one item. Please say the exact name: {names}.")
@@ -176,9 +188,8 @@ def catalog_item(key, catalog):
 
 
 def grocery_names(name):
-    key = grocery_key(name)
-    return (name, key, *GROCERY_ALIASES.get(key, ()),
-            *(native for native in COMMON_ITEMS if grocery_key(native) == key))
+    groups = grocery_keys(name)
+    return (name, *groups, *(term for term, keys in GROCERY_TERMS.items() if keys & groups))
 
 
 def display_name(name):
@@ -500,8 +511,9 @@ def find_line(lines, spoken):
     exact = [i for i, line in enumerate(lines) if line["name"] != ROUND_OFF and line["key"] == key]
     if exact:
         return exact
+    groups = grocery_keys(key)
     aliases = [i for i, line in enumerate(lines)
-               if line["name"] != ROUND_OFF and grocery_key(line["key"]) == grocery_key(key)]
+               if line["name"] != ROUND_OFF and grocery_keys(line["key"]) & groups]
     if aliases:
         return aliases
     words = set(key.split())
