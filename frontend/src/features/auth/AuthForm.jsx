@@ -33,7 +33,7 @@ export default function AuthForm({ onAuthenticated }) {
           <h1 id="account-title">{t(heading)}</h1>
           <form onSubmit={submit}>
             <label htmlFor="username">{t("username")}</label>
-            <input id="username" name="username" autoComplete="username" autoCapitalize="none"
+            <input id="username" name="username" dir="ltr" autoComplete="username" autoCapitalize="none"
               spellCheck={false} required readOnly={pending} aria-describedby={signup ? "username-hint" : undefined} />
             {signup && <small id="username-hint">{t("invalidUsername")}</small>}
             <label htmlFor="password">{t("password")}</label>

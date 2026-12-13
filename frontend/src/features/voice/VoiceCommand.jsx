@@ -8,19 +8,19 @@ const activePhases = new Set(["loading", "opening", "recording", "preparing", "p
 
 // Itemized read-back (BILL-14). The line asking for a rate is highlighted.
 function BillTable({ draft }) {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   return (
     <table className="bill">
       <tbody>
         {draft.items.map((line, index) => (
           <tr key={`${line.name}-${index}`} className={draft.pricing === index ? "asking" : undefined}>
-            <th scope="row">{lineName(t, line.name)}</th>
-            <td>{lineDetail(t, line)}</td>
-            <td>{line.paise == null ? t("rateQuestion") : money(line.paise)}</td>
+            <th scope="row">{lineName(t, language, line.name)}</th>
+            <td>{lineDetail(t, language, line)}</td>
+            <td>{line.paise == null ? t("rateQuestion") : money(language, line.paise)}</td>
           </tr>
         ))}
       </tbody>
-      <tfoot><tr><th scope="row" colSpan="2">{t("total")}</th><td>{money(draft.paise)}</td></tr></tfoot>
+      <tfoot><tr><th scope="row" colSpan="2">{t("total")}</th><td>{money(language, draft.paise)}</td></tr></tfoot>
     </table>
   );
 }
@@ -40,7 +40,7 @@ function CommandResponse({ result, error = false, draft = null, playingId = null
   // On the read-back, replay the latest thing said for this entry before confirming (REC-7).
   const latest = error ? null : result?.kind === "draft" ? draft?.recordings?.at(-1) : result?.recordingId;
   const showEnglishError = language === "en" && ["commandFailed", "removeFailed"].includes(result?.messageKey);
-  const message = result && ((showEnglishError && result.detail) || commandMessage(t, result));
+  const message = result && ((showEnglishError && result.detail) || commandMessage(t, language, result));
   return (
     <div className="response" role={error ? "alert" : "status"} data-kind={result?.kind} hidden={!result}>
       <strong>{message}</strong>
@@ -58,9 +58,9 @@ export default function VoiceCommand({ state, visible, busy }) {
   const panel = useRef(null);
   const restoreFocus = useRef(false);
   const instruction = activePhases.has(phase) ? t(phase) : speakerWarning ? t("speakerWarning") :
-    draft?.pricingItem ? t("sayRate", { item: draft.pricingItem }) :
+    draft?.pricingItem ? t("sayRate", { item: lineName(t, language, draft.pricingItem) }) :
       t(draft ? "replyToDraft" : "sayCommand");
-  const showExample = (language === "hi" || language === "en") && phase === "idle" && !draft && !speakerWarning && !response && !commandError;
+  const showExample = phase === "idle" && !draft && !speakerWarning && !response && !commandError;
 
   useLayoutEffect(() => {
     if (!restoreFocus.current || (busy && !offline)) return;
@@ -77,7 +77,8 @@ export default function VoiceCommand({ state, visible, busy }) {
     <section className="panel command" aria-labelledby="voice-heading" ref={panel}>
       <h2 id="voice-heading">{t("voiceCommand")}</h2>
       <div className="command-controls">
-        {visible ? <Microphone active={conversationActive} recording={phase === "recording"} busy={busy} hasDraft={Boolean(draft)} onToggle={toggleConversation} /> : null}
+        {visible ? <Microphone active={conversationActive} recording={phase === "recording"} busy={busy}
+          hasDraft={Boolean(draft)} onToggle={() => void toggleConversation(language)} /> : null}
         <p id="instruction" className="instruction" role="status"
           hidden={offline}>
           {instruction}

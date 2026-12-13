@@ -16,7 +16,9 @@ export function LanguageProvider({ ledger = false, account, onAccountChange, chi
   const t = (key, values) => translate(language, key, values);
 
   useEffect(() => {
-    document.documentElement.lang = language;
+    const settings = languages[language];
+    document.documentElement.lang = settings?.locale ?? language;
+    document.documentElement.dir = settings?.dir ?? "ltr";
     const title = translate(language, ledger ? "ledgerTitle" : "homeTitle");
     document.title = ledger ? `${title} | DukaanVoice` : `DukaanVoice | ${title}`;
   }, [language, ledger]);
@@ -50,7 +52,8 @@ export function LanguagePicker({ id, disabled = false }) {
     <>
       <select id={id} className="language-picker" aria-label={t("language")} value={language}
         disabled={disabled || savingLanguage} onChange={(event) => void selectLanguage(event.target.value)}>
-        {Object.entries(languages).map(([code, name]) => <option key={code} value={code} lang={code}>{name}</option>)}
+        {Object.entries(languages).map(([code, { name, locale, dir }]) =>
+          <option key={code} value={code} lang={locale} dir={dir}>{name}</option>)}
       </select>
       {languageError && <small className="account-error" role="alert">{t(languageError)}</small>}
     </>

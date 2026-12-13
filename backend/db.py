@@ -2,10 +2,15 @@
 import contextlib
 import os
 
+if __package__:
+    from .languages import REGISTRY
+else:
+    from languages import REGISTRY
+
 ACCOUNT_SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
     id TEXT PRIMARY KEY, username TEXT NOT NULL, username_key TEXT NOT NULL UNIQUE,
-    password_hash TEXT NOT NULL, language TEXT NOT NULL CHECK (language IN ('en','hi','ta','te'))
+    password_hash TEXT NOT NULL, language TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id),
@@ -72,7 +77,17 @@ class Connection:
         self.raw.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (scope,))
 
     def create_schema(self):
+        from psycopg import sql
+
+        self.lock("dukaanvoice:schema")
         self.raw.execute(POSTGRES_SCHEMA + ACCOUNT_SCHEMA)
+        if not self.raw.execute(
+            "SELECT 1 FROM pg_constraint WHERE conrelid = 'accounts'::regclass AND conname = 'accounts_language_v2_check'"
+        ).fetchone():
+            choices = sql.SQL(", ").join(map(sql.Literal, REGISTRY))
+            self.raw.execute("ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_language_check")
+            self.raw.execute(sql.SQL("ALTER TABLE accounts ADD CONSTRAINT accounts_language_v2_check "
+                                     "CHECK (language IN ({}))").format(choices))
         for table, columns in (("drafts", DRAFT_COLUMNS), ("entries", ENTRY_COLUMNS)):
             for name, kind in columns.items():
                 self.raw.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {name} {kind}")

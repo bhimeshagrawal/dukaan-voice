@@ -34,7 +34,9 @@ export async function requestLedger(path, { payload, timeout = 8_000 } = {}) {
   }
   checkSession(response);
   if (!response.ok) {
-    throw Object.assign(new Error(data.error), { transcript: data.transcript, language: data.language });
+    throw Object.assign(new Error(data.error), {
+      messageKey: data.errorKey, transcript: data.transcript, language: data.language,
+    });
   }
   return data;
 }
