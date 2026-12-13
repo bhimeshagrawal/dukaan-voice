@@ -37,6 +37,15 @@ class InterpretationTests(unittest.TestCase):
         self.assertIn("credit", schema["properties"]["intent"]["enum"])
         self.assertNotIn("yes", schema["properties"]["intent"]["enum"])
 
+    def test_model_cannot_supply_a_confirmation_the_user_did_not_say(self):
+        self.model.extract.return_value = json.dumps({
+            "intent": "yes", "customer_text": None, "customer": None, "rupees": None,
+        })
+        self.assertEqual(
+            self.interpreter.interpret("Ramesh 250?", self.draft),
+            ("unknown", None, None),
+        )
+
     def test_amount_is_converted_exactly(self):
         self.assertEqual(
             self.parse("आज सीमा ने 875 रुपये 50 पैसे जमा किए।", "payment", "Seema", "875.50", customer_text="सीमा"),

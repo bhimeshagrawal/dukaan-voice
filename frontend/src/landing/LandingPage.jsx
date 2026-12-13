@@ -42,7 +42,7 @@ function LedgerLink({ variant = "primary", arrow = true }) {
   const { t } = useLanguage();
   return (
     <a className={`landing-button landing-button--${variant}`} href="/ledger">
-      {t("openLedger")}
+      {t(variant === "text" ? "openMyLedger" : "openLedger")}
       {arrow && <LandingIcon name="arrow" />}
     </a>
   );
@@ -66,8 +66,10 @@ export default function LandingPage() {
               {t("heroDescription")}
             </p>
             <div className="landing-actions">
-              <LedgerLink />
-              <a className="landing-button landing-button--text" href="#features">{t("explore")}</a>
+              <a className="landing-button landing-button--primary" href="#sample-preview">
+                {t("trySample")} <LandingIcon name="arrow" />
+              </a>
+              <LedgerLink variant="text" arrow={false} />
             </div>
           </div>
           <ProductPreview />

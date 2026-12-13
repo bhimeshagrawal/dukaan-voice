@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import AppHeader from "./components/AppHeader.jsx";
 import { requestAccount } from "./features/auth/accountApi.js";
@@ -7,7 +7,7 @@ import { LanguageProvider, useLanguage } from "./i18n/LanguageProvider.jsx";
 import "./styles.css";
 
 const root = createRoot(document.getElementById("root"));
-const ledger = ["/ledger", "/ledger/"].includes(window.location.pathname);
+const workspace = /^\/(ledger|voice|rates)\/?$/.test(window.location.pathname);
 
 function SessionError() {
   const { t } = useLanguage();
@@ -26,24 +26,38 @@ function SessionError() {
 
 function Site({ initialAccount, authUnavailable, Workspace, AuthForm }) {
   const [account, setAccount] = useState(initialAccount);
+  const guestChoseLanguage = useRef(false);
+  useEffect(() => {
+    if (workspace) return;
+    let ignore = false;
+    void requestAccount("session").then((current) => {
+      if (!ignore && !guestChoseLanguage.current) setAccount(current);
+    }, () => {});
+    return () => { ignore = true; };
+  }, []);
   let page = <LandingPage />;
-  if (ledger) {
+  if (workspace) {
     if (authUnavailable) page = <SessionError />;
     else if (account) page = <Workspace account={account} />;
     else page = <AuthForm onAuthenticated={setAccount} />;
   }
   return (
-    <LanguageProvider ledger={ledger} account={account} onAccountChange={setAccount}>
+    <LanguageProvider ledger={workspace} account={account} onAccountChange={setAccount}
+      onGuestLanguageChange={() => { guestChoseLanguage.current = true; }}>
       {page}
     </LanguageProvider>
   );
 }
 
 async function openSite() {
+  if (!workspace) {
+    root.render(<Site initialAccount={null} />);
+    return;
+  }
   const [session, app, auth] = await Promise.all([
     requestAccount("session").then((account) => ({ account }), () => null),
-    ledger ? import("./App.jsx") : null,
-    ledger ? import("./features/auth/AuthForm.jsx") : null,
+    import("./App.jsx"),
+    import("./features/auth/AuthForm.jsx"),
   ]);
   root.render(<Site initialAccount={session?.account ?? null} authUnavailable={!session}
     Workspace={app?.default} AuthForm={auth?.default} />);

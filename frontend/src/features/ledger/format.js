@@ -9,7 +9,7 @@ function getFormatters(language) {
     const locales = script === "DEVANAGARI" ? [locale, "hi-IN", "en-IN"] : [locale, "en-IN"];
     formatters.set(language, {
       time: new Intl.DateTimeFormat(locales, { dateStyle: "long", timeStyle: "short", hourCycle: "h23" }),
-      currency: new Intl.NumberFormat(locales, { style: "currency", currency: "INR", minimumFractionDigits: 0 }),
+      currency: new Intl.NumberFormat(locales, { style: "currency", currency: "INR", trailingZeroDisplay: "stripIfInteger" }),
       number: new Intl.NumberFormat(locales, { maximumFractionDigits: 3 }),
       plural: new Intl.PluralRules(locales),
     });

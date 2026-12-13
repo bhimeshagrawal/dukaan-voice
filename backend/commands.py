@@ -510,6 +510,9 @@ class CommandInterpreter:
             if command["intent"] not in allowed:
                 raise ValueError("invalid command")
             intent = command["intent"]
+            # Explicit spoken confirmations were handled above; the model cannot supply one.
+            if draft and intent == "yes":
+                return "unknown", None, None
             customer_text, customer, rupees = command["customer_text"], command["customer"], command["rupees"]
             extra = [command.get(field) for field in BILL_FIELDS] if bill_fields else []
             if draft and intent in {"yes", "no", "cancel", "unknown"}:

@@ -6,6 +6,7 @@ import os
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from fractions import Fraction
 
 if __package__:
     from . import auth, bills, db, recordings
-    from .commands import CommandInterpreter, OllamaCommandModel, customer_key
+    from .commands import MAX_PAISE, CommandInterpreter, OllamaCommandModel, customer_key
     from .errors import SpeechSetupError, UserError
     from .voice import Voice
 else:
@@ -21,7 +22,7 @@ else:
     import bills
     import db
     import recordings
-    from commands import CommandInterpreter, OllamaCommandModel, customer_key
+    from commands import MAX_PAISE, CommandInterpreter, OllamaCommandModel, customer_key
     from errors import SpeechSetupError, UserError
     from voice import Voice
 
@@ -275,7 +276,10 @@ def remove_entry(conn, scope, entry_id=None, recent_only=False):
         raise UserError("Say “pichli entry hatao” to remove the last entry, or tap Remove on it.")
     conn.execute("UPDATE entries SET removed_at=? WHERE scope=? AND id=?",
                  (datetime.now(timezone.utc).isoformat(), scope, row["id"]))
-    return {"kind": "removed", "entry": dict(row)}
+    entry = dict(row)
+    if entry["kind"] != "cash_sale":
+        entry["balance"] = outstanding(conn, scope, entry["customer"])[0]
+    return {"kind": "removed", "entry": entry}
 
 
 def apply_command(conn, scope, draft, intent, customer, value):
@@ -309,6 +313,14 @@ def save_rate(conn, scope, draft):
           datetime.now(timezone.utc).isoformat()))
     conn.execute("DELETE FROM drafts WHERE scope=?", (scope,))
     return {"kind": "rate_saved", "item": draft["customer"], "paise": draft["paise"], "unit": draft["rate_unit"]}
+
+
+def save_entry(conn, scope, entry):
+    conn.execute("INSERT INTO entries (id, scope, kind, customer, customer_key, paise, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", (
+        entry["id"], scope, entry["kind"], entry["customer"], customer_key(entry["customer"]),
+        entry["paise"], datetime.now(timezone.utc).isoformat(),
+    ))
+    return {"kind": "saved", "entry_id": entry["id"]}
 
 
 def run_command(conn, scope, draft, intent, customer, paise):
@@ -365,12 +377,9 @@ def run_command(conn, scope, draft, intent, customer, paise):
             )
             return {"kind": "readback"}
         if intent == "yes" and not draft["correcting"]:
-            conn.execute("INSERT INTO entries (id, scope, kind, customer, customer_key, paise, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", (
-                draft["id"], scope, draft["kind"], draft["customer"], customer_key(draft["customer"]),
-                draft["paise"], datetime.now(timezone.utc).isoformat(),
-            ))
+            result = save_entry(conn, scope, draft)
             conn.execute("DELETE FROM drafts WHERE scope=?", (scope,))
-            return {"kind": "saved", "entry_id": draft["id"]}
+            return result
         raise UserError("Say yes (haan) to confirm, no (nahi) to correct, or cancel." if not draft["correcting"]
                         else "Say the corrected amount or customer name, or say cancel.")
     if intent == "bill":
@@ -486,7 +495,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_data(201 if signup else 200, {"account": account}, cookie=auth.session_cookie(token))
 
     def do_GET(self):
-        if self.path.partition("?")[0] in {"/", "/ledger", "/ledger/"}:
+        if self.path.partition("?")[0].removesuffix("/") in {"", "/voice", "/ledger", "/rates"}:
             index = FRONTEND / "index.html"
             if not index.is_file():
                 return self.send_data(503, {"error": "Build the frontend with npm --prefix frontend run build."})
@@ -538,7 +547,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         auth_path = self.path in {"/api/auth/signup", "/api/auth/signin", "/api/auth/signout", "/api/auth/language"}
         removal = re.fullmatch(r"/api/entries/([a-f0-9]{32})/remove", self.path)
-        if not (auth_path or removal or self.path in {"/api/command", "/api/speech"}):
+        manual = self.path == "/api/entries/manual"
+        decision = self.path == "/api/draft/decision"
+        if not (auth_path or removal or manual or decision or self.path in {"/api/command", "/api/speech"}):
             return self.send_data(404, {"error": "Page not found."})
         # Cross-origin forms cannot submit JSON and no API route permits cross-origin fetches.
         if self.headers.get_content_type() != "application/json":
@@ -553,6 +564,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_auth_error(exc)
         if self.path == "/api/speech":
             return self.send_speech()
+        if manual or decision:
+            return self.send_typed_action(scope, manual)
         if removal:
             try:
                 with database() as conn:
@@ -563,6 +576,51 @@ class Handler(BaseHTTPRequestHandler):
             except UserError as exc:
                 return self.send_data(400, {"error": str(exc)})
         return self.send_command(scope, account.get("language"))
+
+    def send_typed_action(self, scope, manual):
+        try:
+            payload = self.auth_payload()
+            with database() as conn:
+                conn.lock(scope)
+                draft = get_draft(conn, scope)
+                if manual:
+                    entry_id, kind, customer, amount = (payload.get(k) for k in ("id", "kind", "customer", "amount"))
+                    customer = " ".join(customer.split()) if isinstance(customer, str) else ""
+                    if (not isinstance(entry_id, str) or not re.fullmatch(r"[a-f0-9]{32}", entry_id)
+                            or kind not in ("credit", "payment") or len(customer) > 64
+                            or not any(char.isalpha() for char in customer) or customer_key(customer) == customer_key(bills.WALK_IN)
+                            or not isinstance(amount, str) or not re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,2})?", amount)):
+                        raise auth.AuthError("invalidManualEntry")
+                    paise = int(Decimal(amount) * 100)
+                    if not 0 < paise <= MAX_PAISE:
+                        raise auth.AuthError("invalidManualEntry")
+                    entry_id = uuid.uuid5(uuid.NAMESPACE_URL, f"dukaanvoice:{scope}:{entry_id}").hex
+                    saved = conn.execute(
+                        "SELECT kind, customer, paise FROM entries WHERE scope=? AND id=?", (scope, entry_id),
+                    ).fetchone()
+                    entry = {"id": entry_id, "kind": kind, "customer": customer, "paise": paise}
+                    if saved is not None:
+                        if (saved["kind"], saved["customer"], saved["paise"]) != (kind, customer, paise):
+                            raise auth.AuthError("manualEntryChanged", 409)
+                        result = {"kind": "saved", "entry_id": entry_id}
+                    else:
+                        if draft:
+                            raise auth.AuthError("resolveDraftFirst", 409)
+                        result = save_entry(conn, scope, entry)
+                else:
+                    intent = payload.get("decision")
+                    if intent not in ("yes", "cancel"):
+                        raise auth.AuthError("invalidRequest")
+                    if not draft or payload.get("draftId") != draft["id"]:
+                        raise auth.AuthError("draftChanged", 409)
+                    result = run_command(conn, scope, draft, intent, None, None)
+                    recordings.link_entry(conn, scope, draft, result)
+                data = {**snapshot(conn, scope), "result": result}
+            self.send_data(200, data)
+        except auth.AuthError as exc:
+            self.send_auth_error(exc)
+        except UserError as exc:
+            self.send_data(400, {"error": str(exc)})
 
     def send_command(self, scope, preferred_language=None):
         transcript = ""

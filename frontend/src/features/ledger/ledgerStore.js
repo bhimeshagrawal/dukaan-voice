@@ -18,6 +18,7 @@ let speakerWarning = false;
 let playing = null;
 
 let response = null;
+let savedEntry = null;
 let commandError = null;
 let snapshot;
 const listeners = new Set();
@@ -33,7 +34,7 @@ export function getSnapshot() {
 
 function publish() {
   snapshot = {
-    phase, ledgerReady, draft, entries, balances, prices, response, commandError, playingId: playing?.id ?? null,
+    phase, ledgerReady, draft, entries, balances, prices, response, savedEntry, commandError, playingId: playing?.id ?? null,
     conversationActive: Boolean(conversation), speakerWarning,
   };
   for (const listener of listeners) listener();
@@ -73,6 +74,7 @@ async function playReply(reply, session) {
 
 function show(messageKey, values, transcript = "", kind = "", hindi = "", english, recordingId = null) {
   response = { messageKey, values, transcript, kind, recordingId };
+  if (kind === "saved") savedEntry = values;
   return hindi ? { hi: hindi, en: english ?? commandMessage((key, params) => translate("en", key, params), "en", response),
     messageKey, values, items: kind === "draft" ? values.items?.filter((line) => line.name !== "Round-off") : undefined } : null;
 }
@@ -145,11 +147,15 @@ function setReplyLanguage(session, language) {
 }
 
 async function loadLedger() {
-  const data = await requestLedger("/api/ledger");
+  adoptLedger(await requestLedger("/api/ledger"));
+}
+
+function adoptLedger(data) {
   draft = data.draft;
   entries = data.entries;
   balances = data.balances;
   prices = data.prices ?? [];
+  if (savedEntry && entries.some((entry) => entry.id === savedEntry.id && entry.removed_at)) savedEntry = null;
 }
 
 // Replay a saved voice command (spec 05). Tapping the same one again stops it.
@@ -182,21 +188,63 @@ export async function playRecording(id) {
 }
 
 // Tap "Remove" on an entry: it is struck through and stops counting in balances (spec 02).
-export async function removeEntry(entry, t, language) {
+export async function removeEntry(entry, t, language, confirm = true) {
+  if (phase === "generatingReply" || phase === "speaking") stopConversation();
+  if (phase !== "idle") return;
   const message = commandMessage(t, language, { messageKey: "confirmRemoval", values: { ...entry, entryKind: entry.kind } });
-  if (!window.confirm(message)) return;
+  if (confirm && !window.confirm(message)) return;
+  phase = "savingEntry";
+  publish();
   try {
     const data = await requestLedger(`/api/entries/${entry.id}/remove`, { payload: {} });
-    draft = data.draft;
-    entries = data.entries;
-    balances = data.balances;
-    prices = data.prices ?? [];
-    show("entryRemoved", entry, "", "removed");
+    adoptLedger(data);
+    show("entryRemoved", data.result.entry, "", "removed");
     commandError = null;
   } catch (error) {
     showError("removeFailed", error);
   }
+  phase = "idle";
   publish();
+}
+
+export async function submitTypedAction(path, payload) {
+  if (phase === "generatingReply" || phase === "speaking") stopConversation();
+  if (phase !== "idle") return false;
+  phase = "savingEntry";
+  commandError = null;
+  publish();
+  try {
+    const data = await requestLedger(path, { payload });
+    adoptLedger(data);
+    const { kind, entry_id: entryId } = data.result;
+    if (kind === "saved") {
+      const entry = entries.find(({ id }) => id === entryId);
+      if (entry && !entry.removed_at) {
+        show(entry.kind === "cash_sale" ? "cashSaved" : "entrySaved", entry, "", kind, "", undefined,
+          entry.recordings?.at(-1)?.id ?? null);
+      } else {
+        show("previouslySaved", {}, "", "ok");
+      }
+    } else if (kind === "rate_saved") {
+      show("rateSaved", data.result, "", kind);
+    } else {
+      show("cancelled", {}, "", kind);
+    }
+    return true;
+  } catch (error) {
+    showError("typedEntryFailed", error);
+    if (["draftChanged", "resolveDraftFirst"].includes(error.messageKey)) {
+      try {
+        await loadLedger();
+        if (draft) showDraft();
+        else response = null;
+      } catch { /* Keep the last available ledger. */ }
+    }
+    return false;
+  } finally {
+    phase = "idle";
+    publish();
+  }
 }
 
 async function submit(audio, session, clip = null) {
@@ -211,11 +259,9 @@ async function submit(audio, session, clip = null) {
       timeout: 180_000,
     });
     setReplyLanguage(session, data.language);
-    draft = data.draft;
-    entries = data.entries;
-    balances = data.balances;
-    prices = data.prices ?? [];
-    const { kind, customer, paise, known } = data.result;
+    adoptLedger(data);
+    const { kind, customer, paise, known, entry_id: entryId } = data.result;
+    const entry = kind === "saved" ? entries.find(({ id }) => id === entryId) : null;
     if (draft) {
       reply = showDraft(data.transcript, true);
     } else if (kind === "rate_saved") {
@@ -223,13 +269,11 @@ async function submit(audio, session, clip = null) {
       reply = show("rateSaved", { item, paise, unit }, data.transcript, kind,
         `${lineName(hindi, "hi", item)} का दाम दर्ज हो गया।`,
         `Saved the rate for ${item}.`);
-    } else if (kind === "saved" && entries[0]?.kind === "cash_sale") {
-      const entry = entries[0];
+    } else if (entry?.kind === "cash_sale" && !entry.removed_at) {
       reply = show("cashSaved", entry, data.transcript, kind,
         "नकद बिक्री दर्ज हो गई।", `Saved a cash sale of ${spokenAmount.format(entry.paise / 100)} rupees.`,
         entry.recordings?.[0]?.id ?? null);
-    } else if (kind === "saved") {
-      const entry = entries[0];
+    } else if (entry && !entry.removed_at) {
       const amount = spokenAmount.format(Math.abs(entry.balance) / 100);
       const balance = entry.balance > 0 ? `के ${amount} रुपये बाकी हैं।` :
         entry.balance < 0 ? `के ${amount} रुपये अग्रिम हैं।` : "का हिसाब बराबर है।";
@@ -239,6 +283,8 @@ async function submit(audio, session, clip = null) {
         data.transcript, kind, `बही में दर्ज हो गया। ${customerName(hindi, "hi", entry.customer)} ${balance}`,
         `Saved ${spokenAmount.format(entry.paise / 100)} rupees for ${entry.customer}. ${englishBalance}`,
         entry.recordings?.[0]?.id ?? null);
+    } else if (kind === "saved") {
+      reply = show("previouslySaved", {}, data.transcript, "ok");
     } else if (kind === "removed") {
       const removed = data.result.entry;
       reply = show("entryRemovedVoice", removed, data.transcript, kind,
@@ -299,6 +345,10 @@ function stopConversation() {
   void session.context.close().catch(() => {});
   if (phase !== "processing") phase = "idle";
   publish();
+}
+
+export function stopListening() {
+  if (phase === "opening" || phase === "recording") stopConversation();
 }
 
 function listen(session) {

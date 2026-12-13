@@ -36,7 +36,8 @@ def credentials(payload, signup):
     if isinstance(username, str):
         username = username.strip()
     valid_username = isinstance(username, str) and USERNAME.fullmatch(username)
-    valid_password = isinstance(password, str) and 15 <= len(password) <= 128
+    # Keep the existing signup bounds without locking out accounts created by older clients.
+    valid_password = isinstance(password, str) and bool(password) and (not signup or 15 <= len(password) <= 128)
     if valid_password:
         try:
             password = password.encode("utf-8")
