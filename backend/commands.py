@@ -125,6 +125,7 @@ BILL_TASK = """- bill: the customer took several items, or items with quantities
 - set_rate: the shopkeeper states one item's price without a sale ("chawal ka rate 60 rupaye kilo").
   Fill item_text, item, rupees and unit.
 - Use credit, not bill, when only a total amount is given without item names.
+- For a bill with items, leave the top-level rupees null. A quantity such as "2 கிலோ அரிசி" is 2 kg of rice, not 2 rupees.
 - Goods given or taken with a quantity but no money amount are always a bill with items; the shop's rate
   chart supplies the prices. "Riya ko aloo diya paanch kilo udhaar pe" is bill with Aloo 5 kg.
 For each item, copy the complete name into name_text exactly as spoken, without the quantity, unit, or "of" after the unit.
@@ -482,8 +483,12 @@ class CommandInterpreter:
             if draft and intent in {"yes", "no", "cancel", "unknown"}:
                 if any(value is not None for value in (customer_text, customer, rupees, *extra)):
                     return "unknown", None, None
-            if intent == "credit" and bill_fields and command.get("items") and rupees is None:
-                intent = "bill"  # The model listed items but labelled it a plain credit.
+            if intent == "credit" and bill_fields:
+                if command.get("items"):
+                    # The model can copy a spoken quantity into rupees. Price verified lines instead.
+                    intent = "bill"
+                elif command.get("quantity") is not None:
+                    raise UserError("I heard an item quantity but couldn't read the bill. Please say the order again.")
             if intent in BILL_INTENTS:
                 return self.bill_command(intent, command, transcript, draft, names, items, language)
             if intent in CUSTOMER_INTENTS:

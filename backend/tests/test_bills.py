@@ -170,6 +170,20 @@ class OrderTests(LedgerCase):
         _, ledger = self.say("Ramesh 2 kilo chawal le gaya", reply("credit", "Ramesh", items=[item("chawal", "2", "kg")]))
         self.assertEqual(ledger["draft"]["paise"], 12000)
 
+    def test_bill_uses_lines_when_model_copies_quantity_to_rupees(self):
+        transcript = "சுனிதா 2 கிலோ அரிசி கடனாக வாங்கினார்"
+        _, ledger = self.say(transcript, reply("credit", "சுனிதா", "Sunitha", rupees="2",
+                                              items=[item("அரிசி", "2", "kg", amount="2", name="Chawal")],
+                                              item_text="அரிசி", item_name="Chawal", quantity="2", unit="kg"))
+        self.assertEqual(ledger["draft"]["paise"], 12000)
+        self.assertEqual(ledger["draft"]["items"][0]["name"], "Chawal")
+
+    def test_missing_bill_lines_do_not_turn_quantity_into_credit(self):
+        with self.assertRaisesRegex(UserError, "item quantity"):
+            self.say("சுனிதா 2 கிலோ அரிசி கடனாக வாங்கினார்",
+                     reply("credit", "சுனிதா", "Sunitha", rupees="2", quantity="2", unit="kg"))
+        self.assertIsNone(self.ledger()["draft"])
+
     def test_bill_5_line_limit(self):
         many = [item(f"item{i}", "1", "pc") for i in range(21)]
         with self.assertRaisesRegex(UserError, "between 1 and 20"):
