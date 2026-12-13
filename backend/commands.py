@@ -401,7 +401,7 @@ class CommandInterpreter:
         price = {"paise": paise, "unit": command["unit"]}
         return intent, None, {**price, "index": draft["pricing"]} if target is None else {**price, "name": target}
 
-    def interpret(self, transcript, draft, names=(), items=(), language=None):
+    def interpret(self, transcript, draft, names=(), items=(), language=None, *, review_model_entries=False):
         itemized = bool(draft and draft.get("items"))
         if draft:
             correcting = draft["correcting"]
@@ -471,6 +471,8 @@ class CommandInterpreter:
             if command["intent"] not in allowed:
                 raise ValueError("invalid command")
             intent = command["intent"]
+            if review_model_entries and draft and intent == "yes":
+                return "unknown", None, None
             customer_text, customer, rupees = command["customer_text"], command["customer"], command["rupees"]
             extra = [command.get(field) for field in BILL_FIELDS] if bill_fields else []
             if draft and intent in {"yes", "no", "cancel", "unknown"}:
@@ -498,6 +500,8 @@ class CommandInterpreter:
                     raise UserError("I heard an amount I can't match to what you said. Please repeat the amount.")
             elif rupees is not None:
                 raise ValueError("unexpected amount")
+            if review_model_entries and not draft and intent in {"credit", "payment", "settle"}:
+                intent = f"review_{intent}"
             return intent, customer, paise
         except (IndexError, KeyError, TypeError, ValueError) as exc:
             raise UserError("I couldn’t read that command. Please repeat it.") from exc

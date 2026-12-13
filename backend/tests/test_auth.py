@@ -14,6 +14,22 @@ PASSWORD = "a long shop password"
 LEGACY = "a" * 32
 
 
+class CredentialTests(unittest.TestCase):
+    def test_passwords_outside_previous_length_range_are_accepted(self):
+        for signup in (True, False):
+            for password in ("a", "अ" * 129):
+                with self.subTest(signup=signup, length=len(password)):
+                    self.assertEqual(auth.credentials({"username": "Ramesh", "password": password}, signup),
+                                     ("Ramesh", password.encode("utf-8")))
+
+    def test_empty_passwords_are_rejected(self):
+        for signup, error, status in ((True, "invalidPassword", 400), (False, "invalidCredentials", 401)):
+            with self.subTest(signup=signup):
+                with self.assertRaisesRegex(auth.AuthError, error) as failure:
+                    auth.credentials({"username": "Ramesh", "password": ""}, signup)
+                self.assertEqual(failure.exception.status, status)
+
+
 class AccountTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(ledger_schema())

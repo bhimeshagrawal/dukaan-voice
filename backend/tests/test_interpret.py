@@ -37,6 +37,22 @@ class InterpretationTests(unittest.TestCase):
         self.assertIn("credit", schema["properties"]["intent"]["enum"])
         self.assertNotIn("yes", schema["properties"]["intent"]["enum"])
 
+    def test_live_model_guess_requires_review(self):
+        self.model.extract.return_value = json.dumps({
+            "intent": "credit", "customer_text": "Ramesh", "customer": "Ramesh", "rupees": "250",
+        })
+        self.assertEqual(
+            self.interpreter.interpret("Ramesh 250?", None, review_model_entries=True),
+            ("review_credit", "Ramesh", 25000),
+        )
+        self.model.extract.return_value = json.dumps({
+            "intent": "yes", "customer_text": None, "customer": None, "rupees": None,
+        })
+        self.assertEqual(
+            self.interpreter.interpret("Ramesh 250?", self.draft, review_model_entries=True),
+            ("unknown", None, None),
+        )
+
     def test_amount_is_converted_exactly(self):
         self.assertEqual(
             self.parse("आज सीमा ने 875 रुपये 50 पैसे जमा किए।", "payment", "Seema", "875.50", customer_text="सीमा"),

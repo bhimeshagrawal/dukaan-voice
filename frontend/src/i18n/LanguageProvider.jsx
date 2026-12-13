@@ -8,24 +8,27 @@ export function useLanguage() {
   return useContext(LanguageContext);
 }
 
-export function LanguageProvider({ ledger = false, account, onAccountChange, children }) {
+export function LanguageProvider({ ledger = false, account, onAccountChange, onGuestLanguageChange, children }) {
   const [guestLanguage, setGuestLanguage] = useState(getPreferredLanguage);
   const [savingLanguage, setSavingLanguage] = useState(false);
   const [languageError, setLanguageError] = useState("");
   const language = account?.language ?? guestLanguage;
+  const inWorkspace = ledger && Boolean(account);
   const t = (key, values) => translate(language, key, values);
 
   useEffect(() => {
     const settings = languages[language];
     document.documentElement.lang = settings?.locale ?? language;
     document.documentElement.dir = settings?.dir ?? "ltr";
+    if (inWorkspace) return;
     const title = translate(language, ledger ? "ledgerTitle" : "homeTitle");
     document.title = ledger ? `${title} | DukaanVoice` : `DukaanVoice | ${title}`;
-  }, [language, ledger]);
+  }, [language, ledger, inWorkspace]);
 
   async function selectLanguage(code) {
     setLanguageError("");
     if (!account) {
+      onGuestLanguageChange?.();
       setGuestLanguage(code);
       savePreferredLanguage(code);
       return;

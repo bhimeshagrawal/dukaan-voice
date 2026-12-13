@@ -36,7 +36,7 @@ def credentials(payload, signup):
     if isinstance(username, str):
         username = username.strip()
     valid_username = isinstance(username, str) and USERNAME.fullmatch(username)
-    valid_password = isinstance(password, str) and 15 <= len(password) <= 128
+    valid_password = isinstance(password, str) and password != ""
     if valid_password:
         try:
             password = password.encode("utf-8")
