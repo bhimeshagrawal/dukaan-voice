@@ -211,13 +211,44 @@ def latin(text):
     return all(not char.isalpha() or unicodedata.name(char, "").startswith("LATIN ") for char in text)
 
 
+TAMIL_LINK = re.compile(r"([கசடதபற])்(?=\s+\1)")
+TAMIL_LINK_END = re.compile(r"[கசடதபற]்$")
+
+
+def verified_item_spelling(transcript, spoken, known):
+    exact = spoken_in(transcript, spoken)
+    key = bills.item_key(spoken)
+    stem = TAMIL_LINK_END.sub("", spoken) if key not in bills.GROCERY_TERMS else spoken
+    if exact and (key in known or stem == spoken):
+        return spoken
+
+    stem_key = bills.item_key(stem)
+    groups = bills.GROCERY_TERMS.get(stem_key)
+    if not groups:
+        return spoken if exact else None
+
+    # Tamil ASR can join a word to the next consonant (அரிசிக் கடனாக).
+    # Verify a full product name after removing only such links, or use a unique spoken alias.
+    mentions = {bills.item_key(name): name for name in bills.grocery_mentions(TAMIL_LINK.sub("", transcript))}
+    if stem_key in mentions:
+        return mentions[stem_key]
+    if len(groups) == 1:
+        equivalents = [name for key, name in mentions.items() if bills.grocery_keys(key) == groups]
+        if len(equivalents) == 1:
+            return equivalents[0]
+    return None
+
+
 def resolve_item(transcript, spoken, transliterated, items):
     """Item name for the price list: verified against the transcript, mapped to a known name."""
     error = "I couldn’t verify an item name in what I heard. Please say the order again."
-    if not isinstance(spoken, str) or not spoken.strip() or len(spoken) > 60 or not spoken_in(transcript, spoken):
+    if not isinstance(spoken, str) or not spoken.strip() or len(spoken) > 60:
+        raise UserError(error)
+    known = {bills.item_key(name): name for name in items}
+    spoken = verified_item_spelling(transcript, spoken, known)
+    if spoken is None:
         raise UserError(error)
     spoken = bills.strip_quantity(spoken)
-    known = {bills.item_key(name): name for name in items}
     key = bills.item_key(spoken)
     if key not in known and spoken.casefold().startswith("of ") and re.search(
         rf"(?<!\w)(?:{bills.UNIT_PATTERN}|bottles?|bags?|boxes|box|packs?) {re.escape(spoken)}(?!\w)",
@@ -386,8 +417,9 @@ class CommandInterpreter:
             if not numbers_match([Fraction(paise, 100)], transcript, language):
                 raise UserError("I heard a number I can't match to what you said. Please say the total again.")
             return intent, None, {"paise": paise}
+        name_context = TAMIL_LINK.sub("", transcript)
         names_line = intent == "set_price" and command["item_text"] is not None and any(
-            spoken_in(transcript, alias) for name in line_names for alias in bills.grocery_names(name)
+            spoken_in(name_context, alias) for name in line_names for alias in bills.grocery_names(name)
         )
         if intent == "set_price" and draft.get("pricing") is not None and not names_line:
             target = None  # A bare price answers the pending rate question (BILL-10).

@@ -59,7 +59,7 @@ NUMBER_WORDS = {
     "saath": 60, "sattar": 70, "assi": 80, "nabbe": 90,
     "ग्यारह": 11, "बारह": 12, "तेरह": 13, "चौदह": 14, "पंद्रह": 15, "पन्द्रह": 15, "सोलह": 16,
     "सत्रह": 17, "अठारह": 18, "उन्नीस": 19, "बीस": 20, "पच्चीस": 25, "तीस": 30, "पैंतीस": 35,
-    "चालीस": 40, "पैंतालीस": 45, "पचास": 50, "साठ": 60, "सत्तर": 70, "अस्सी": 80, "नब्बे": 90,
+    "चालीस": 40, "चाळीस": 40, "पैंतालीस": 45, "पचास": 50, "साठ": 60, "सत्तर": 70, "अस्सी": 80, "नब्बे": 90,
 }
 
 # Every Hindi number word from 11 to 99 (बासठ, पैंसठ, उनसठ…), from the same library the speech output uses.
@@ -139,8 +139,8 @@ COMMON_ITEMS = {
 
 
 def number_key(text):
-    """Normalize digits in any script to ASCII, e.g. '५००' -> '500'. Marathi ळ reads as ल (चाळीस = चालीस)."""
-    return "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in text).replace("ळ", "ल")
+    """Normalize digits in any script to ASCII without changing item or customer names."""
+    return "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in text)
 
 
 def item_key(name):
@@ -162,11 +162,14 @@ for alias, group in ALIAS_KEYS.items():
 for name, labels in GROCERY_LABELS.items():
     key = item_key(name)
     group = ALIAS_KEYS.get(key, key)
+    GROCERY_TERMS[key].add(group)
     for label in labels.values():
         GROCERY_TERMS[item_key(label)].add(group)
 for alias, name in COMMON_ITEMS.items():
     key = item_key(name)
     GROCERY_TERMS[alias].add(ALIAS_KEYS.get(key, key))
+
+MAX_GROCERY_WORDS = max(len(term.split()) for term in GROCERY_TERMS)
 
 
 def grocery_keys(name):
@@ -190,6 +193,21 @@ def catalog_item(key, catalog):
 def grocery_names(name):
     groups = grocery_keys(name)
     return (name, *groups, *(term for term, keys in GROCERY_TERMS.items() if keys & groups))
+
+
+def grocery_mentions(text):
+    """Find complete catalog terms, ignoring smaller terms inside a longer recognized name."""
+    for clause in re.split(r"[,;.!?।؟،]+", text):
+        words = clause.split()
+        covered_until = 0
+        for start in range(len(words)):
+            for end in range(min(len(words), start + MAX_GROCERY_WORDS), start, -1):
+                name = " ".join(words[start:end])
+                if item_key(name) in GROCERY_TERMS:
+                    if end > covered_until:
+                        yield name
+                        covered_until = end
+                    break
 
 
 def display_name(name):

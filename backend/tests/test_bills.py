@@ -135,6 +135,39 @@ class OrderTests(LedgerCase):
                                                             items=[item("சர்க்கரை", "1", "kg", name="Cheeni")]))
         self.assertIsNone(self.ledger()["draft"])
 
+    def test_marathi_basmati_label_keeps_its_own_rate(self):
+        with app.database() as conn:
+            conn.execute("INSERT INTO prices VALUES (?, 'basmati chawal', 'Basmati Rice', 'kg', 12500, '2026-01-01')", (SCOPE,))
+        transcript = "रमेश २ किलो बासमती तांदूळ"
+        model_reply = reply("bill", "रमेश", "Ramesh", items=[item("बासमती तांदूळ", "2", "kg", name="Chawal")])
+        _, ledger = self.say(transcript, model_reply)
+        self.assertEqual((ledger["draft"]["items"][0]["name"], ledger["draft"]["paise"]), ("Basmati Rice", 25000))
+
+    def test_tamil_joined_basmati_label_keeps_its_own_rate(self):
+        with app.database() as conn:
+            conn.execute("INSERT INTO prices VALUES (?, 'basmati chawal', 'Basmati Rice', 'kg', 12500, '2026-01-01')", (SCOPE,))
+        transcript = "ரமேஷ் 2 கிலோ பாஸ்மதி அரிசிக் கடனாக வாங்கினார்"
+        for spelling in ("பாஸ்மதி அரிசி", "பாஸ்மதி அரிசிக்"):
+            with self.subTest(spelling=spelling):
+                model_reply = reply("bill", "ரமேஷ்", "Ramesh", items=[item(spelling, "2", "kg", name="Chawal")])
+                _, ledger = self.say(transcript, model_reply)
+                self.assertEqual((ledger["draft"]["items"][0]["name"], ledger["draft"]["paise"]), ("Basmati Rice", 25000))
+                self.say("cancel")
+
+    def test_model_singular_matches_only_the_spoken_battery_variant(self):
+        with app.database() as conn:
+            conn.executemany("INSERT INTO prices VALUES (?, ?, ?, 'pc', ?, '2026-01-01')",
+                             [(SCOPE, "aa batteries", "AA Batteries", 3000), (SCOPE, "aaa batteries", "AAA Batteries", 4000)])
+        _, ledger = self.say("Ramesh bought one AA battery and two AAA batteries on credit",
+                             reply("bill", "Ramesh", items=[item("AA battery", "one", "pc"), item("AAA battery", "two", "pc")]))
+        self.assertEqual([(i["name"], i["paise"]) for i in ledger["draft"]["items"]],
+                         [("AA Batteries", 3000), ("AAA Batteries", 8000)])
+
+    def test_alias_evidence_does_not_match_a_generic_item_inside_a_variety(self):
+        with self.assertRaisesRegex(UserError, "verify an item"):
+            self.say("Ramesh bought 2 kilos of Basmati rice on credit",
+                     reply("bill", "Ramesh", items=[item("Chawal", "2", "kg")]))
+
     def test_exact_english_rate_wins_without_merging_existing_items(self):
         with app.database() as conn:
             conn.execute("INSERT INTO prices VALUES (?, 'rice', 'Rice', 'kg', 9000, '2026-01-01')", (SCOPE,))
