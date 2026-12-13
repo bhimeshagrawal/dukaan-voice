@@ -22,6 +22,7 @@ else:
 
 LOGGER = logging.getLogger("dukaanvoice")
 PARAM_MODEL = "hf.co/arunmcops/Param-1-7B-GGUF:Q4_K_M"
+DEFAULT_MODEL = "qwen3:8b"
 CUSTOMER_INTENTS = {"credit", "payment", "balance", "settle", "customer"}
 AMOUNT_INTENTS = {"credit", "payment", "amount"}
 NEW_INTENTS = ("credit", "payment", "balance", "settle", "bill", "cash_sale", "set_rate", "unknown")
@@ -447,6 +448,17 @@ class CommandInterpreter:
                 # "Riya ko 5 kilo aloo diya aur bill WhatsApp pe bhej do": record it, then send it.
                 intent, customer, value = self.interpret(order, None, names, items, language)
                 return "then_share", customer, {"intent": intent, "customer": customer, "value": value}
+            paid = local_rules.split_payment_tail(transcript)
+            if paid:
+                # "Ramesh 1 kilo chawal le gaya, par 200 hi diye": the bill on credit, then 200 paid now.
+                order, paise = paid
+                intent, customer, value = self.interpret(order, None, names, items, language)
+                named = customer and local_rules.customer_key(customer) != local_rules.customer_key(bills.WALK_IN)
+                if named and intent == "bill":
+                    value = {**value, "kind": "credit"}
+                if named and intent in ("bill", "credit"):
+                    return "then_pay", customer, {"intent": intent, "customer": customer, "value": value, "paid": paise}
+                return intent, customer, value
         itemized = bool(draft and draft.get("items"))
         if draft:
             correcting = draft["correcting"]
@@ -560,7 +572,7 @@ class CommandInterpreter:
 class OllamaCommandModel:
     def __init__(self):
         self.ollama_url = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
-        self.ollama_model = os.getenv("OLLAMA_MODEL", PARAM_MODEL)
+        self.ollama_model = os.getenv("OLLAMA_MODEL", DEFAULT_MODEL)
 
     def extract(self, messages, schema, num_predict=128):
         payload = {

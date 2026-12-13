@@ -28,7 +28,13 @@ function EntryItems({ items }) {
     <details>
       <summary>{t("showItems")}</summary>
       <ul className="entry-lines">
-        {items.map((line, index) => <li key={index}>{lineName(t, language, line.name)} {lineDetail(t, language, line)} · {money(language, line.paise)}</li>)}
+        {items.map((line, index) => (
+          <li key={index}>
+            <span className="entry-line-name">{lineName(t, language, line.name)}</span>
+            <span className="entry-line-detail">{lineDetail(t, language, line)}</span>
+            <span className="entry-line-amount">{money(language, line.paise)}</span>
+          </li>
+        ))}
       </ul>
     </details>
   );

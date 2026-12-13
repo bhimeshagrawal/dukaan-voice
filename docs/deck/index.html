@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DukaanVoice · Finale deck</title>
+<style>
+  :root {
+    --ink: #1a1133;
+    --muted: #5b5468;
+    --purple: #5b2fd0;
+    --purple-2: #8a3ee0;
+    --violet: #6f16c8;
+    --lavender: #eee4fa;
+    --lilac: #d9c9f5;
+    --beige: #fbf6ef;
+    --sand: #f3eadb;
+    --card: #ffffff;
+    --line: #e7dfef;
+    --green: #1f8a55;
+    --red: #c2423a;
+    --gold: #f3c969;
+    font-family: "Inter", -apple-system, "SF Pro Display", "Segoe UI", "Kohinoor Devanagari", "Noto Sans Devanagari", sans-serif;
+    color: var(--ink);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #e9e1d5; }
+  .deck { position: relative; width: 100vw; height: 100vh; overflow: hidden; }
+  .slide {
+    position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px;
+    transform-origin: center; display: none; overflow: hidden;
+    background: var(--beige);
+  }
+  .slide.active { display: block; }
+  .hi { font-family: "Kohinoor Devanagari", "Noto Sans Devanagari", "Devanagari Sangam MN", sans-serif; }
+
+  /* Shared chrome */
+  .bg-blob { position: absolute; border-radius: 50%; filter: blur(2px); }
+  .brand { position: absolute; left: 96px; top: 64px; display: flex; align-items: center; gap: 16px; font-weight: 800; font-size: 30px; letter-spacing: -.02em; }
+  .brand img { width: 56px; height: 56px; border-radius: 14px; background: #fff; box-shadow: 0 4px 14px #4b2fa022; }
+  .brand b { color: var(--violet); }
+  .pageno { position: absolute; right: 96px; bottom: 56px; color: #9a8fae; font-size: 22px; font-weight: 600; letter-spacing: .08em; }
+  .kicker { display: inline-flex; align-items: center; gap: 12px; padding: 10px 22px; border-radius: 999px; background: var(--lavender); color: var(--violet); font-weight: 700; font-size: 24px; letter-spacing: .02em; }
+  h1, h2 { margin: 0; letter-spacing: -.035em; line-height: 1.02; }
+  h2 { font-size: 72px; font-weight: 850; }
+  h2 em { font-style: normal; color: var(--violet); }
+  .lead { font-size: 30px; line-height: 1.45; color: var(--muted); margin: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 28px; box-shadow: 0 18px 44px #3b1f7a14; }
+  .chip { display: inline-flex; align-items: center; gap: 10px; padding: 12px 22px; border-radius: 999px; background: #fff; border: 1px solid var(--line); font-size: 22px; font-weight: 650; color: var(--ink); }
+  .chip i { width: 12px; height: 12px; border-radius: 50%; background: var(--violet); display: inline-block; }
+
+  /* 1 · Title */
+  .s1 .copy { position: absolute; left: 96px; top: 230px; width: 790px; }
+  .s1 h1 { font-size: 128px; font-weight: 900; margin: 28px 0 18px; }
+  .s1 h1 span { background: linear-gradient(120deg, var(--purple), var(--purple-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .s1 .tag { font-size: 58px; font-weight: 800; margin: 0 0 28px; color: var(--ink); }
+  .s1 .tag small { display: block; font-size: 32px; font-weight: 600; color: var(--muted); margin-top: 10px; }
+  .s1 .chips { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 46px; }
+  .s1 .photo { position: absolute; right: 0; top: 0; width: 962px; height: 1080px; }
+  .s1 .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .s1 .photo-fade { position: absolute; inset: 0; background: linear-gradient(90deg, var(--beige) 0%, #fbf6efcc 6%, transparent 20%),
+    linear-gradient(0deg, #1a113366 0%, transparent 30%); }
+  .s1 .bubble { position: absolute; left: 70px; top: 92px; max-width: 520px; display: flex; gap: 18px; align-items: center;
+    padding: 24px 30px; border-radius: 30px 30px 30px 8px; background: #fff; font-size: 31px; font-weight: 800; line-height: 1.3;
+    box-shadow: 0 24px 50px #1a113340; }
+  .s1 .mic-dot { flex: none; width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center;
+    background: linear-gradient(140deg, #9b4ff0, #4f22c7); box-shadow: 0 0 0 10px #8a3ee033; }
+  .s1 .billcard { position: absolute; right: 44px; bottom: 120px; width: 380px; border-radius: 28px; overflow: hidden; background: #fff;
+    box-shadow: 0 30px 70px #1a113359; font-size: 21px; }
+  .s1 .bill-head { padding: 16px 28px; background: linear-gradient(90deg, #5b2fd0, #8a3ee0); color: #fff; font-weight: 800; letter-spacing: .12em; font-size: 18px; }
+  .s1 .bill-row { display: flex; justify-content: space-between; padding: 10px 28px 0; color: #5b5468; }
+  .s1 .bill-row.strong { padding-top: 20px; color: #1a1133; font-weight: 800; font-size: 25px; }
+  .s1 .bill-row .red { color: #c2423a; font-size: 21px; }
+  .s1 .bill-row b { color: #1a1133; }
+  .s1 .bill-total { display: flex; justify-content: space-between; margin: 16px 28px 0; padding-top: 14px; border-top: 2px solid #e7dfef;
+    font-size: 26px; font-weight: 800; }
+  .s1 .bill-total b { color: #5b2fd0; font-size: 30px; }
+  .s1 .bill-ok { padding: 12px 28px 22px; color: #1f8a55; font-weight: 700; font-size: 19px; }
+  .s1 .wa-pill { position: absolute; left: 70px; bottom: 120px; display: flex; align-items: center; gap: 14px; padding: 18px 28px 18px 20px;
+    border-radius: 999px; background: #fff; font-size: 24px; font-weight: 750; box-shadow: 0 24px 50px #1a113340; }
+  .s1 .wa-dot { width: 40px; height: 40px; border-radius: 50%; background: #25d366; box-shadow: inset 0 0 0 9px #25d366, inset 0 0 0 13px #fff; }
+  .s1 .caption { position: absolute; right: 30px; bottom: 24px; color: #fff; font-size: 17px; font-weight: 600; opacity: .85; }
+  .s1 .pageno { color: #ffffffcc; z-index: 2; }
+
+  /* 2 · Problem */
+  .s2 .head { position: absolute; left: 96px; top: 170px; width: 1100px; }
+  .s2 .head .lead { margin-top: 26px; width: 980px; }
+  .s2 .scene { position: absolute; right: 70px; top: 120px; width: 700px; height: 560px; }
+  .s2 .pains { position: absolute; left: 96px; right: 96px; top: 640px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 26px; }
+  .s2 .pain { padding: 34px 32px; }
+  .s2 .pain .ico { width: 76px; height: 76px; border-radius: 22px; display: grid; place-items: center; background: var(--lavender); margin-bottom: 22px; }
+  .s2 .pain h3 { margin: 0 0 10px; font-size: 32px; letter-spacing: -.02em; }
+  .s2 .pain p { margin: 0; font-size: 23px; line-height: 1.4; color: var(--muted); }
+  .s2 .pain.worst { background: linear-gradient(160deg, #2a1660, #4a23a8); color: #fff; border: 0; }
+  .s2 .pain.worst p { color: #e6dcff; }
+  .s2 .pain.worst .ico { background: #ffffff1f; }
+
+  /* 3 · Persona + data */
+  .s3 .head { position: absolute; left: 96px; top: 150px; }
+  .s3 .persona { position: absolute; left: 96px; top: 300px; width: 760px; height: 680px; padding: 40px 44px; overflow: hidden; }
+  .s3 .persona .who { display: flex; gap: 30px; align-items: center; }
+  .s3 .persona h3 { margin: 0; font-size: 44px; letter-spacing: -.02em; }
+  .s3 .persona .role { font-size: 24px; color: var(--muted); margin-top: 6px; }
+  .s3 .traits { list-style: none; padding: 0; margin: 26px 0 0; display: grid; gap: 14px; }
+  .s3 .traits li { display: flex; gap: 16px; align-items: flex-start; font-size: 22px; line-height: 1.35; }
+  .s3 .traits b { color: var(--violet); }
+  .s3 .traits .dot { flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--lavender); display: grid; place-items: center; font-size: 22px; }
+  .s3 .quote { position: absolute; left: 44px; right: 44px; bottom: 36px; padding: 20px 26px; border-radius: 20px; background: var(--beige); border: 1px dashed var(--lilac); font-size: 22px; line-height: 1.4; }
+  .s3 .quote b { color: var(--violet); }
+  .s3 .stats { position: absolute; left: 900px; right: 96px; top: 300px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+  .s3 .stat { padding: 34px 30px 30px; }
+  .s3 .stat .num { font-size: 70px; font-weight: 900; letter-spacing: -.04em; color: var(--violet); line-height: 1; white-space: nowrap; }
+  .s3 .stat .num small { font-size: 34px; }
+  .s3 .stat p { margin: 14px 0 0; font-size: 22px; line-height: 1.35; color: var(--muted); }
+  .s3 .tracks { position: absolute; left: 900px; right: 96px; top: 600px; height: 380px; padding: 28px 32px; }
+  .s3 .tracks h4 { margin: 0 0 20px; font-size: 26px; letter-spacing: -.01em; }
+  .s3 .tracks h4 span { color: var(--muted); font-weight: 500; font-size: 22px; }
+  .s3 .grid6 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .s3 .t { display: flex; gap: 12px; align-items: center; padding: 14px 16px; border-radius: 18px; background: var(--beige); border: 1px solid var(--line); min-height: 118px; }
+  .s3 .t .ti { flex: none; width: 50px; height: 50px; border-radius: 15px; display: grid; place-items: center; background: #fff; border: 1px solid var(--line); font-size: 24px; }
+  .s3 .t strong { display: block; font-size: 21px; }
+  .s3 .t small { display: block; font-size: 16px; color: var(--muted); margin-top: 3px; line-height: 1.3; }
+  .s3 .src { position: absolute; left: 96px; bottom: 34px; font-size: 17px; color: var(--violet); font-weight: 650; }
+
+  /* 4 · HLD */
+  .s4 .head { position: absolute; left: 96px; top: 150px; width: 1760px; }
+  .s4 .flow { position: absolute; left: 40px; top: 330px; width: 1840px; height: 690px; }
+
+  /* 5 · Architecture */
+  .s5 .head { position: absolute; left: 96px; top: 140px; width: 1600px; }
+  .s5 .arch { position: absolute; left: 60px; top: 268px; width: 1780px; height: 735px; }
+
+  /* 6 · Close */
+  .s6 { background: radial-gradient(1200px 700px at 75% 30%, #6a3be0 0%, #3a1a8f 45%, #1f0f52 100%); color: #fff; }
+  .s6 .copy { position: absolute; left: 120px; top: 280px; width: 1100px; }
+  .s6 h2 { font-size: 92px; color: #fff; }
+  .s6 h2 em { color: var(--gold); }
+  .s6 .lead { color: #ddd2ff; margin-top: 30px; font-size: 34px; }
+  .s6 .sig { margin-top: 64px; font-size: 60px; font-weight: 800; color: #fff; }
+  .s6 .logo { position: absolute; right: 160px; top: 260px; width: 520px; height: 520px; border-radius: 120px; background: #fff; display: grid; place-items: center; box-shadow: 0 40px 90px #0006; }
+  .s6 .logo img { width: 440px; }
+  .s6 .pageno { color: #b9a9ef; }
+
+  /* Navigation + print */
+  .nav { position: fixed; right: 18px; bottom: 14px; font: 600 13px/1 -apple-system, sans-serif; color: #7b6f8f; background: #fffc; padding: 8px 12px; border-radius: 999px; }
+  @media print {
+    @page { size: 1920px 1080px; margin: 0; }
+    html, body { background: none; }
+    .deck { width: auto; height: auto; overflow: visible; }
+    .slide { display: block !important; position: relative; left: 0; top: 0; transform: none !important; page-break-after: always; break-after: page; }
+    .nav { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="deck">
+
+<!-- ============================ 1 · INTRODUCTION ============================ -->
+<section class="slide s1" data-title="Introduction">
+  <div class="bg-blob" style="width:520px;height:520px;left:-200px;bottom:-240px;background:radial-gradient(circle,#efe2cf 0%,transparent 70%)"></div>
+  <div class="brand"><img src="assets/logo.png" alt=""><span>dukaan<b>voice</b></span></div>
+
+  <div class="copy">
+    <span class="kicker">🎙️ Voice-first khata for India's kirana stores</span>
+    <h1><span>DukaanVoice</span></h1>
+    <p class="tag hi">बोलो, हिसाब हो गया।<small>Say it, and the accounts are done.</small></p>
+    <p class="lead">A ledger the shopkeeper talks to. Credit, payments and itemised bills are recorded by voice, in the language they already speak at the counter.</p>
+    <div class="chips">
+      <span class="chip"><i></i>Indian AI stack</span>
+      <span class="chip"><i style="background:#1f8a55"></i>Runs fully local</span>
+      <span class="chip"><i style="background:#f3a93b"></i>16 languages</span>
+      <span class="chip"><i style="background:#c2423a"></i>Bills on WhatsApp</span>
+    </div>
+  </div>
+
+  <!-- Hero: the shopkeeper speaks the order into the phone while serving -->
+  <div class="photo">
+    <img src="assets/shopkeeper.jpeg" alt="A kirana shopkeeper speaking into his phone while handing over groceries">
+    <div class="photo-fade"></div>
+    <div class="bubble hi"><span class="mic-dot"><svg width="26" height="26" viewBox="0 0 24 24" fill="#fff"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10.5v.5a7 7 0 0 0 14 0v-.5M12 18v4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/></svg></span>“रमेश 2 किलो चावल और 1 पैकेट दूध ले गया”</div>
+    <div class="billcard">
+      <div class="bill-head">BILL · KHATA</div>
+      <div class="bill-row strong"><span>Ramesh</span><span class="red">udhaar</span></div>
+      <div class="bill-row"><span>Chawal · 2 kg × ₹60</span><b>₹120</b></div>
+      <div class="bill-row"><span>Doodh · 1 pkt × ₹30</span><b>₹30</b></div>
+      <div class="bill-total"><span>Total</span><b>₹150</b></div>
+      <div class="bill-ok">✓ Saved in 0.4 s · no typing</div>
+    </div>
+    <div class="wa-pill"><span class="wa-dot"></span>Bill sent on WhatsApp</div>
+    <div class="caption">Illustrative scene</div>
+  </div>
+  <div class="pageno">01</div>
+</section>
+
+<!-- ============================ 2 · PROBLEM ============================ -->
+<section class="slide s2" data-title="Problem statement">
+  <div class="brand"><img src="assets/logo.png" alt=""><span>dukaan<b>voice</b></span></div>
+  <div class="head">
+    <span class="kicker">The problem</span>
+    <h2 style="margin-top:26px">The counter never has<br><em>two free hands.</em></h2>
+    <p class="lead">7 pm at a kirana store: four customers at the counter. A regular takes groceries on <b class="hi">उधार</b> and walks out. To record it, the owner has to stop serving, add it up in their head, and write it in a notebook or type it into an app.</p>
+  </div>
+
+  <!-- Illustration: busy counter -->
+  <svg class="scene" viewBox="0 0 700 560" aria-hidden="true">
+    <defs>
+      <linearGradient id="awn2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5b2fd0"/><stop offset="1" stop-color="#8a3ee0"/></linearGradient>
+      <filter id="sh2" x="-40%" y="-40%" width="180%" height="200%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="16" stdDeviation="16" flood-color="#3b1f7a" flood-opacity=".16"/></filter>
+    </defs>
+    <!-- shop -->
+    <rect x="40" y="70" width="620" height="420" rx="34" fill="#fff" filter="url(#sh2)"/>
+    <path d="M40 104 a34 34 0 0 1 34 -34 h552 a34 34 0 0 1 34 34 v52 h-620z" fill="url(#awn2)"/>
+    <g fill="#fff" opacity=".3"><rect x="90" y="70" width="70" height="86"/><rect x="230" y="70" width="70" height="86"/><rect x="370" y="70" width="70" height="86"/><rect x="510" y="70" width="70" height="86"/></g>
+    <!-- shelves -->
+    <g fill="#f3eadb"><rect x="80" y="190" width="540" height="14" rx="7"/><rect x="80" y="270" width="540" height="14" rx="7"/></g>
+    <g>
+      <rect x="96" y="150" width="46" height="40" rx="8" fill="#f3c969"/><rect x="152" y="160" width="40" height="30" rx="8" fill="#d9c9f5"/><rect x="202" y="146" width="36" height="44" rx="8" fill="#c2423a" opacity=".75"/>
+      <rect x="420" y="150" width="50" height="40" rx="8" fill="#8a3ee0" opacity=".7"/><rect x="480" y="158" width="44" height="32" rx="8" fill="#f3c969"/><rect x="534" y="148" width="60" height="42" rx="8" fill="#1f8a55" opacity=".6"/>
+      <rect x="110" y="228" width="60" height="42" rx="8" fill="#d9c9f5"/><rect x="190" y="236" width="44" height="34" rx="8" fill="#f3c969"/><rect x="470" y="232" width="70" height="38" rx="8" fill="#8a3ee0" opacity=".5"/>
+    </g>
+    <!-- counter -->
+    <rect x="60" y="360" width="580" height="110" rx="18" fill="#f3eadb"/>
+    <!-- shopkeeper -->
+    <circle cx="350" cy="300" r="34" fill="#c9956b"/>
+    <path d="M300 362 q50 -46 100 0z" fill="#5b2fd0"/>
+    <!-- scale -->
+    <g transform="translate(250 336)"><rect width="70" height="18" rx="6" fill="#5b5468"/><rect x="10" y="-14" width="50" height="14" rx="6" fill="#9a8fae"/></g>
+    <!-- customers -->
+    <g fill="#9a8fae"><circle cx="130" cy="420" r="24"/><circle cx="210" cy="430" r="24" fill="#b7a9cf"/><circle cx="500" cy="424" r="24" fill="#b7a9cf"/><circle cx="580" cy="418" r="24"/></g>
+    <!-- thought bubbles -->
+    <g font-size="26" font-weight="800">
+      <g filter="url(#sh2)"><rect x="380" y="214" width="220" height="56" rx="28" fill="#fff"/></g><text x="490" y="250" text-anchor="middle" fill="#c2423a">₹120 + ₹30 = ?</text>
+      <g filter="url(#sh2)"><rect x="70" y="20" width="250" height="56" rx="28" fill="#fff"/></g><text x="195" y="57" text-anchor="middle" fill="#1a1133" class="hi">“भैया, उधार लिख लेना!”</text>
+    </g>
+    <!-- notebook -->
+    <g transform="translate(470 370) rotate(-6)" filter="url(#sh2)">
+      <rect width="130" height="88" rx="10" fill="#fff"/><g stroke="#d9c9f5" stroke-width="3"><line x1="16" x2="112" y1="26" y2="26"/><line x1="16" x2="96" y1="44" y2="44"/><line x1="16" x2="104" y1="62" y2="62"/></g>
+    </g>
+  </svg>
+
+  <div class="pains">
+    <div class="card pain">
+      <div class="ico"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#6f16c8" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h6"/><path d="M17 15l4 4m0-4l-4 4"/></svg></div>
+      <h3>Entries get skipped</h3><p>Serving the queue wins over writing the khata, so credit goes unrecorded.</p>
+    </div>
+    <div class="card pain">
+      <div class="ico"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#6f16c8" stroke-width="2" stroke-linecap="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h2M12 12h2M16 12h0M8 16h2M12 16h2"/></svg></div>
+      <h3>Totals go wrong</h3><p>Mental maths on several items, at different rates, during a rush.</p>
+    </div>
+    <div class="card pain">
+      <div class="ico"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#6f16c8" stroke-width="2" stroke-linecap="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/><path d="M2 8l3 3M2 14l3-3"/></svg></div>
+      <h3>Apps need typing</h3><p>Khata apps digitised the notebook but kept the typing. A busy counter has no free hands for it.</p>
+    </div>
+    <div class="card pain worst">
+      <div class="ico"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M4 5h11a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3H9l-5 4z"/><path d="M14 9l3 3M17 9l-3 3"/></svg></div>
+      <h3 class="hi">“मैंने इतना नहीं लिया!”</h3><p>Month-end disputes with no proof. Trust and relationships take the hit.</p>
+    </div>
+  </div>
+  <div class="pageno">02</div>
+</section>
+
+<!-- ============================ 3 · PERSONA + DATA ============================ -->
+<section class="slide s3" data-title="User persona and supporting data">
+  <div class="brand"><img src="assets/logo.png" alt=""><span>dukaan<b>voice</b></span></div>
+  <div class="head">
+    <span class="kicker">Who we build for</span>
+    <h2 style="margin-top:22px;font-size:64px">An owner-operator running the shop <em>by talking</em></h2>
+  </div>
+
+  <div class="card persona">
+    <div class="who">
+      <svg width="150" height="150" viewBox="0 0 150 150" aria-hidden="true">
+        <defs><linearGradient id="pg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eee4fa"/><stop offset="1" stop-color="#d9c9f5"/></linearGradient></defs>
+        <circle cx="75" cy="75" r="75" fill="url(#pg)"/>
+        <circle cx="75" cy="62" r="28" fill="#c9956b"/>
+        <path d="M44 58 q31 -40 62 0 q-6 -30 -31 -30 q-25 0 -31 30z" fill="#2b1d17"/>
+        <path d="M30 140 q45 -62 90 0z" fill="#5b2fd0"/>
+        <rect x="64" y="96" width="22" height="16" rx="4" fill="#f3c969"/>
+      </svg>
+      <div>
+        <div class="kicker" style="font-size:18px;padding:6px 14px">Persona</div>
+        <h3 style="margin-top:12px">Suresh, 46</h3>
+        <div class="role">Owns a neighbourhood kirana with one helper</div>
+      </div>
+    </div>
+    <ul class="traits">
+      <li><span class="dot">🗣️</span><span>Thinks and speaks in <b>Hindi / Hinglish</b>; uses WhatsApp every day</span></li>
+      <li><span class="dot">✋</span><span>Hands are always busy: <b>weighing, packing, giving change</b></span></li>
+      <li><span class="dot">📒</span><span>Gives <b>udhaar to regulars</b>, settled weekly or monthly, kept in a notebook</span></li>
+      <li><span class="dot">🏷️</span><span>Rates change daily: <b>"aaj tamatar 40 ka"</b>; totals are worked out in his head</span></li>
+    </ul>
+    <div class="quote">Needs: <b>record a sale in seconds, without stopping service</b>, and get the balance or the bill to the customer instantly.</div>
+  </div>
+
+  <div class="stats">
+    <div class="card stat"><div class="num">1.4 Cr<small>+</small></div><p>kirana stores in India's general trade ecosystem</p></div>
+    <div class="card stat"><div class="num hi" style="font-size:66px">उधार</div><p>credit to regulars is everyday practice, mostly kept in a paper khata</p></div>
+    <div class="card stat"><div class="num">50–100</div><p>neighbourhood shops in our first pilot, in one Hindi-speaking market</p></div>
+  </div>
+
+  <div class="card tracks">
+    <h4>The data a shop runs on, captured by voice <span>· as it happens</span></h4>
+    <div class="grid6">
+      <div class="t"><span class="ti">📒</span><div><strong>Credit sales</strong><small>udhaar per customer</small></div></div>
+      <div class="t"><span class="ti">💸</span><div><strong>Payments</strong><small>balance updates instantly</small></div></div>
+      <div class="t"><span class="ti">🧾</span><div><strong>Itemised bills</strong><small>qty × rate, server-computed</small></div></div>
+      <div class="t"><span class="ti">🏷️</span><div><strong>Rate chart</strong><small>item prices, learned in use</small></div></div>
+      <div class="t"><span class="ti">🛒</span><div><strong>Cash sales</strong><small>billing, not just credit</small></div></div>
+      <div class="t"><span class="ti">📲</span><div><strong>Customer contacts</strong><small>bills on WhatsApp</small></div></div>
+    </div>
+  </div>
+  <div class="src">Store count source: DPIIT and ONDC, Press Information Bureau, 12 June 2026</div>
+  <div class="pageno">03</div>
+</section>
+
+<!-- ============================ 4 · HIGH-LEVEL FLOW ============================ -->
+<section class="slide s4" data-title="High-level design">
+  <div class="brand"><img src="assets/logo.png" alt=""><span>dukaan<b>voice</b></span></div>
+  <div class="head">
+    <span class="kicker">High-level design</span>
+    <h2 style="margin-top:22px;font-size:64px">From a spoken order to a saved entry, <em>in one breath</em></h2>
+  </div>
+
+  <svg class="flow" viewBox="0 0 1840 690" aria-hidden="true">
+    <defs>
+      <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9b4ff0"/><stop offset="1" stop-color="#4f22c7"/></linearGradient>
+      <linearGradient id="g2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#eee4fa"/><stop offset="1" stop-color="#f7f1ff"/></linearGradient>
+      <filter id="sh4" x="-40%" y="-40%" width="180%" height="200%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#3b1f7a" flood-opacity=".16"/></filter>
+      <marker id="arr" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="12" markerHeight="12" orient="auto"><path d="M1 1l10 5-10 5z" fill="#6f16c8"/></marker>
+      <marker id="arrG" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="26" markerHeight="26" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1l10 5-10 5z" fill="#1f8a55"/></marker>
+    </defs>
+
+    <!-- lane background -->
+    <rect x="20" y="150" width="1800" height="250" rx="125" fill="url(#g2)"/>
+
+    <!-- arrows main path -->
+    <g stroke="#6f16c8" stroke-width="5" fill="none" marker-end="url(#arr)">
+      <path d="M235 275 H 300"/>
+      <path d="M505 275 H 570"/>
+      <path d="M775 275 H 840"/>
+      <path d="M1045 275 H 1110"/>
+      <path d="M1315 275 H 1380"/>
+      <path d="M1585 275 H 1640"/>
+    </g>
+    <!-- cache hit bypass -->
+    <path d="M947 166 C 1010 40, 1420 40, 1480 160" stroke="#1f8a55" stroke-width="5" fill="none" stroke-dasharray="12 10" marker-end="url(#arrG)"/>
+    <g transform="translate(1086 30)">
+      <rect width="300" height="52" rx="26" fill="#e6f5ec" stroke="#1f8a55" stroke-width="2"/>
+      <text x="150" y="34" font-size="22" font-weight="800" fill="#1f8a55" text-anchor="middle">cache hit · skips Param-1</text>
+    </g>
+
+    <!-- node helper: card -->
+    <!-- 1 Speak -->
+    <g transform="translate(40 170)" filter="url(#sh4)">
+      <rect width="195" height="210" rx="32" fill="#fff"/>
+      <circle cx="97" cy="80" r="46" fill="url(#g1)"/>
+      <rect x="86" y="54" width="22" height="40" rx="11" fill="#fff"/><path d="M74 84a23 23 0 0 0 46 0" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/>
+      <text x="97" y="160" font-size="25" font-weight="800" text-anchor="middle" fill="#1a1133">Shopkeeper</text>
+      <text x="97" y="190" font-size="20" text-anchor="middle" fill="#5b5468">taps mic, speaks</text>
+    </g>
+    <!-- 2 Encode -->
+    <g transform="translate(310 170)" filter="url(#sh4)">
+      <rect width="195" height="210" rx="32" fill="#fff"/>
+      <g fill="#8a3ee0"><rect x="52" y="62" width="12" height="36" rx="6" opacity=".6"/><rect x="72" y="48" width="12" height="64" rx="6"/><rect x="92" y="40" width="12" height="80" rx="6" opacity=".8"/><rect x="112" y="54" width="12" height="52" rx="6"/><rect x="132" y="66" width="12" height="28" rx="6" opacity=".6"/></g>
+      <text x="97" y="160" font-size="25" font-weight="800" text-anchor="middle" fill="#1a1133">Encode &amp; send</text>
+      <text x="97" y="190" font-size="20" text-anchor="middle" fill="#5b5468">audio → server</text>
+    </g>
+    <!-- 3 STT -->
+    <g transform="translate(580 170)" filter="url(#sh4)">
+      <rect width="195" height="210" rx="32" fill="#fff"/>
+      <rect x="40" y="40" width="115" height="76" rx="14" fill="#eee4fa"/>
+      <text x="97" y="88" font-size="30" font-weight="900" text-anchor="middle" fill="#6f16c8" class="hi">अ → A</text>
+      <text x="97" y="160" font-size="25" font-weight="800" text-anchor="middle" fill="#1a1133">Speech → text</text>
+      <text x="97" y="190" font-size="20" text-anchor="middle" fill="#5b5468">SraVaani-1.0</text>
+    </g>
+    <!-- 4 Local cache -->
+    <g transform="translate(850 170)" filter="url(#sh4)">
+      <rect width="195" height="210" rx="32" fill="#fff" stroke="#1f8a55" stroke-width="3"/>
+      <g transform="translate(57 34)"><path d="M40 0 l40 22 v40 c0 30 -40 50 -40 50 c0 0 -40 -20 -40 -50 v-40z" fill="#e6f5ec"/><path d="M48 18 l-20 34 h16 l-8 30 l26 -40 h-16 l8 -24z" fill="#1f8a55"/></g>
+      <text x="97" y="160" font-size="25" font-weight="800" text-anchor="middle" fill="#1a1133">Local cache</text>
+      <text x="97" y="190" font-size="20" text-anchor="middle" fill="#5b5468">known commands</text>
+    </g>
+    <!-- 5 Param-1 -->
+    <g transform="translate(1120 170)" filter="url(#sh4)">
+      <rect width="195" height="210" rx="32" fill="#fff"/>
+      <g transform="translate(52 34)" fill="none" stroke="#6f16c8" stroke-width="5" stroke-linecap="round"><circle cx="45" cy="40" r="34" fill="#eee4fa" stroke="none"/><path d="M26 40h38M45 21v38"/><circle cx="26" cy="40" r="6" fill="#6f16c8"/><circle cx="64" cy="40" r="6" fill="#6f16c8"/><circle cx="45" cy="21" r="6" fill="#6f16c8"/><circle cx="45" cy="59" r="6" fill="#6f16c8"/></g>
+      <text x="97" y="160" font-size="25" font-weight="800" text-anchor="middle" fill="#1a1133">Structuring</text>
+      <text x="97" y="190" font-size="20" text-anchor="middle" fill="#5b5468">Param-1 7B</text>
+    </g>
+    <!-- 6 DB -->
+    <g transform="translate(1390 170)" filter="url(#sh4)">
+      <rect width="195" height="210" rx="32" fill="#fff"/>
+      <g transform="translate(57 34)"><ellipse cx="40" cy="12" rx="40" ry="12" fill="#d9c9f5"/><path d="M0 12v56c0 7 18 12 40 12s40-5 40-12V12" fill="#eee4fa"/><ellipse cx="40" cy="40" rx="40" ry="12" fill="none" stroke="#d9c9f5" stroke-width="4"/><ellipse cx="40" cy="12" rx="40" ry="12" fill="#8a3ee0"/></g>
+      <text x="97" y="160" font-size="25" font-weight="800" text-anchor="middle" fill="#1a1133">Ledger DB</text>
+      <text x="97" y="190" font-size="20" text-anchor="middle" fill="#5b5468">entries stored</text>
+    </g>
+    <!-- 7 TTS -->
+    <g transform="translate(1650 170)" filter="url(#sh4)">
+      <rect width="170" height="210" rx="32" fill="url(#g1)"/>
+      <g transform="translate(46 36)" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"><path d="M6 26h14l18-16v60l-18-16H6z" fill="#fff" stroke="none"/><path d="M50 22c8 8 8 24 0 32M60 12c14 14 14 38 0 52"/></g>
+      <text x="85" y="160" font-size="25" font-weight="800" text-anchor="middle" fill="#fff">Spoken reply</text>
+      <text x="85" y="190" font-size="20" text-anchor="middle" fill="#e6dcff">Indic Parler-TTS</text>
+    </g>
+
+    <!-- detail cards under nodes -->
+    <g font-size="20" fill="#5b5468">
+      <g transform="translate(560 440)">
+        <rect width="250" height="200" rx="24" fill="#fff" stroke="#e7dfef" stroke-width="2"/>
+        <text x="24" y="44" font-size="23" font-weight="800" fill="#6f16c8">SraVaani-1.0</text>
+        <text x="24" y="76">IISc · ARTPARK</text>
+        <text x="24" y="116" font-weight="700" fill="#1a1133">14 languages</text>
+        <text x="24" y="148" font-weight="700" fill="#1a1133">Trained on 430M</text>
+        <text x="24" y="180">code-mixed Hinglish</text>
+      </g>
+      <g transform="translate(830 440)">
+        <rect width="250" height="200" rx="24" fill="#f3fbf6" stroke="#bfe5cf" stroke-width="2"/>
+        <text x="24" y="44" font-size="23" font-weight="800" fill="#1f8a55">Local cache</text>
+        <text x="24" y="80">Everyday phrases</text>
+        <text x="24" y="110">resolved locally:</text>
+        <text x="24" y="146" font-weight="700" fill="#1a1133">no call to Param-1</text>
+        <text x="24" y="180">instant &amp; predictable</text>
+      </g>
+      <g transform="translate(1100 440)">
+        <rect width="250" height="200" rx="24" fill="#fff" stroke="#e7dfef" stroke-width="2"/>
+        <text x="24" y="44" font-size="23" font-weight="800" fill="#6f16c8">BharatGen Param-1</text>
+        <text x="24" y="76">7B, runs locally</text>
+        <text x="24" y="116" font-weight="700" fill="#1a1133">16 languages</text>
+        <text x="24" y="148">speech → structured</text>
+        <text x="24" y="180">ledger command</text>
+      </g>
+      <g transform="translate(1370 440)">
+        <rect width="250" height="200" rx="24" fill="#fff" stroke="#e7dfef" stroke-width="2"/>
+        <text x="24" y="44" font-size="23" font-weight="800" fill="#6f16c8">PostgreSQL</text>
+        <text x="24" y="80">credit · payments</text>
+        <text x="24" y="110">bills · rate chart</text>
+        <text x="24" y="140">voice recordings</text>
+        <text x="24" y="176" font-weight="700" fill="#1a1133">acknowledgement →</text>
+      </g>
+      <g transform="translate(1640 440)">
+        <rect width="190" height="200" rx="24" fill="#fff" stroke="#e7dfef" stroke-width="2"/>
+        <text x="22" y="44" font-size="23" font-weight="800" fill="#6f16c8">Indic Parler</text>
+        <text x="22" y="80">reply spoken in</text>
+        <text x="22" y="110">the shop's</text>
+        <text x="22" y="140">language</text>
+        <text x="22" y="180" font-weight="700" fill="#1f8a55">+ WhatsApp bill</text>
+      </g>
+    </g>
+    <!-- input / output examples -->
+    <g transform="translate(40 450)">
+      <rect width="480" height="190" rx="24" fill="#1a1133"/>
+      <text x="28" y="48" font-size="20" font-weight="700" fill="#b9a9ef">SAID AT THE COUNTER</text>
+      <text x="28" y="96" font-size="28" font-weight="800" fill="#fff" class="hi">“रमेश 2 किलो चावल</text>
+      <text x="28" y="136" font-size="28" font-weight="800" fill="#fff" class="hi">और 1 पैकेट दूध ले गया”</text>
+      <text x="28" y="172" font-size="20" fill="#d9c9f5">→ bill · Ramesh · ₹150 udhaar</text>
+    </g>
+  </svg>
+  <div class="pageno">04</div>
+</section>
+
+<!-- ============================ 5 · ARCHITECTURE ============================ -->
+<section class="slide s5" data-title="Architecture">
+  <div class="brand"><img src="assets/logo.png" alt=""><span>dukaan<b>voice</b></span></div>
+  <div class="head">
+    <span class="kicker">Architecture</span>
+    <h2 style="margin-top:22px;font-size:64px">An Indian AI stack that runs <em>entirely on our machine</em></h2>
+  </div>
+
+  <svg class="arch" viewBox="0 0 1840 760" aria-hidden="true">
+    <defs>
+      <linearGradient id="a1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9b4ff0"/><stop offset="1" stop-color="#4f22c7"/></linearGradient>
+      <filter id="sh5" x="-40%" y="-40%" width="180%" height="200%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#3b1f7a" flood-opacity=".14"/></filter>
+      <marker id="ar5" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="22" markerHeight="22" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1l10 5-10 5z" fill="#6f16c8"/></marker>
+      <marker id="ar5g" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="22" markerHeight="22" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1l10 5-10 5z" fill="#1f8a55"/></marker>
+    </defs>
+
+    <!-- Column: Client -->
+    <g transform="translate(40 30)">
+      <rect width="380" height="700" rx="36" fill="#fff" filter="url(#sh5)"/>
+      <text x="36" y="62" font-size="20" font-weight="800" fill="#9a8fae" letter-spacing="3">CLIENT</text>
+      <text x="36" y="104" font-size="34" font-weight="850" fill="#1a1133">Shopkeeper's phone</text>
+      <text x="36" y="138" font-size="21" fill="#5b5468">Browser app · 16-language UI</text>
+      <!-- phone -->
+      <g transform="translate(96 168)">
+        <rect width="188" height="330" rx="34" fill="#1a1133"/>
+        <rect x="12" y="14" width="164" height="302" rx="24" fill="#fbf6ef"/>
+        <circle cx="94" cy="104" r="46" fill="url(#a1)"/>
+        <rect x="84" y="78" width="20" height="40" rx="10" fill="#fff"/><path d="M72 108a22 22 0 0 0 44 0" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/>
+        <rect x="30" y="176" width="128" height="22" rx="8" fill="#eee4fa"/>
+        <rect x="30" y="208" width="128" height="22" rx="8" fill="#eee4fa"/>
+        <rect x="30" y="240" width="90" height="22" rx="8" fill="#eee4fa"/>
+        <rect x="30" y="276" width="128" height="26" rx="13" fill="#25d366"/>
+      </g>
+      <g font-size="21" fill="#1a1133" font-weight="650">
+        <g transform="translate(36 534)"><circle cx="10" cy="-7" r="7" fill="#8a3ee0"/><text x="28">Tap-to-talk recorder</text></g>
+        <g transform="translate(36 572)"><circle cx="10" cy="-7" r="7" fill="#8a3ee0"/><text x="28">Live ledger &amp; itemised bills</text></g>
+        <g transform="translate(36 610)"><circle cx="10" cy="-7" r="7" fill="#8a3ee0"/><text x="28">▶ Replay any entry's voice</text></g>
+        <g transform="translate(36 648)"><circle cx="10" cy="-7" r="7" fill="#25d366"/><text x="28">Bill → customer's WhatsApp</text></g>
+      </g>
+    </g>
+
+    <!-- Arrows client <-> server -->
+    <g stroke="#6f16c8" stroke-width="5" fill="none">
+      <path d="M430 300 H 510" marker-end="url(#ar5)"/>
+      <path d="M510 380 H 430" marker-end="url(#ar5)"/>
+    </g>
+    <text x="470" y="282" font-size="18" font-weight="700" fill="#6f16c8" text-anchor="middle">voice</text>
+    <text x="470" y="412" font-size="18" font-weight="700" fill="#6f16c8" text-anchor="middle">reply</text>
+
+    <!-- Column: Server (big) -->
+    <g transform="translate(520 30)">
+      <rect width="900" height="700" rx="36" fill="#f6f0fd" stroke="#d9c9f5" stroke-width="3"/>
+      <text x="36" y="62" font-size="20" font-weight="800" fill="#9a8fae" letter-spacing="3">DUKAANVOICE SERVER · LOCAL</text>
+      <text x="36" y="104" font-size="34" font-weight="850" fill="#1a1133">Voice pipeline + ledger engine</text>
+
+      <!-- STT -->
+      <g transform="translate(36 140)" filter="url(#sh5)">
+        <rect width="250" height="160" rx="26" fill="#fff"/>
+        <text x="24" y="46" font-size="18" font-weight="800" fill="#9a8fae">1 · LISTEN</text>
+        <text x="24" y="86" font-size="26" font-weight="850" fill="#1a1133">SraVaani-1.0</text>
+        <text x="24" y="118" font-size="20" fill="#5b5468">speech → text</text>
+        <text x="24" y="144" font-size="20" fill="#5b5468">14 languages</text>
+      </g>
+      <path d="M290 220 H 321" stroke="#6f16c8" stroke-width="5" marker-end="url(#ar5)"/>
+      <!-- Cache -->
+      <g transform="translate(325 140)" filter="url(#sh5)">
+        <rect width="250" height="160" rx="26" fill="#fff" stroke="#1f8a55" stroke-width="3"/>
+        <text x="24" y="46" font-size="18" font-weight="800" fill="#1f8a55">2 · LOCAL CACHE</text>
+        <text x="24" y="86" font-size="26" font-weight="850" fill="#1a1133">Known phrases</text>
+        <text x="24" y="118" font-size="20" fill="#5b5468">answered instantly</text>
+        <text x="24" y="144" font-size="20" fill="#5b5468">no AI call</text>
+      </g>
+      <path d="M579 220 H 610" stroke="#6f16c8" stroke-width="5" marker-end="url(#ar5)"/>
+      <text x="594" y="130" font-size="17" font-weight="800" fill="#6f16c8" text-anchor="middle">miss →</text>
+      <!-- Param -->
+      <g transform="translate(614 140)" filter="url(#sh5)">
+        <rect width="250" height="160" rx="26" fill="url(#a1)"/>
+        <text x="24" y="46" font-size="18" font-weight="800" fill="#e6dcff">3 · UNDERSTAND</text>
+        <text x="24" y="86" font-size="26" font-weight="850" fill="#fff">Param-1 7B</text>
+        <text x="24" y="118" font-size="20" fill="#e6dcff">structured command</text>
+        <text x="24" y="144" font-size="20" fill="#e6dcff">16 languages</text>
+      </g>
+
+      <!-- cache hit straight to checks -->
+      <path d="M450 306 V 358" stroke="#1f8a55" stroke-width="5" stroke-dasharray="10 8" marker-end="url(#ar5g)"/>
+      <text x="466" y="340" font-size="17" font-weight="800" fill="#1f8a55">hit</text>
+      <path d="M739 306 V 358" stroke="#6f16c8" stroke-width="5" marker-end="url(#ar5)"/>
+
+      <!-- Safety checks band -->
+      <g transform="translate(36 364)" filter="url(#sh5)">
+        <rect width="828" height="126" rx="26" fill="#1a1133"/>
+        <text x="30" y="42" font-size="18" font-weight="800" fill="#b9a9ef" letter-spacing="2">4 · VERIFY</text>
+        <g font-size="21" fill="#fff" font-weight="650">
+          <text x="30" y="80">✓ every number must be spoken</text>
+          <text x="440" y="80">✓ names &amp; items must be heard</text>
+          <text x="30" y="110">✓ AI never totals: the server does the maths</text>
+        </g>
+      </g>
+      <path d="M450 494 V 522" stroke="#6f16c8" stroke-width="5" marker-end="url(#ar5)"/>
+
+      <!-- Ledger engine -->
+      <g transform="translate(36 526)" filter="url(#sh5)">
+        <rect width="560" height="150" rx="26" fill="#fff"/>
+        <text x="26" y="42" font-size="18" font-weight="800" fill="#9a8fae">5 · LEDGER ENGINE</text>
+        <g font-size="21" fill="#1a1133" font-weight="650">
+          <text x="26" y="80">🧾 Bills: qty × rate, units, round-off</text>
+          <text x="26" y="110">🏷️ Rate chart that learns · 💸 balances</text>
+          <text x="26" y="140">↩️ Undo · 🎙️ recordings · 📲 WhatsApp</text>
+        </g>
+      </g>
+      <!-- TTS -->
+      <g transform="translate(616 526)" filter="url(#sh5)">
+        <rect width="248" height="150" rx="26" fill="#fff"/>
+        <text x="24" y="42" font-size="18" font-weight="800" fill="#9a8fae">6 · SPEAK</text>
+        <text x="24" y="82" font-size="25" font-weight="850" fill="#1a1133">Indic Parler-TTS</text>
+        <text x="24" y="114" font-size="20" fill="#5b5468">acknowledgement in</text>
+        <text x="24" y="140" font-size="20" fill="#5b5468">the shop's language</text>
+      </g>
+    </g>
+
+    <!-- Arrows server -> data -->
+    <path d="M1430 560 H 1500" stroke="#6f16c8" stroke-width="5" marker-end="url(#ar5)"/>
+
+    <!-- Column: Data -->
+    <g transform="translate(1510 30)">
+      <rect width="290" height="700" rx="36" fill="#fff" filter="url(#sh5)"/>
+      <text x="32" y="62" font-size="20" font-weight="800" fill="#9a8fae" letter-spacing="3">DATA</text>
+      <text x="32" y="104" font-size="34" font-weight="850" fill="#1a1133">PostgreSQL</text>
+      <text x="32" y="138" font-size="21" fill="#5b5468">one ledger per shop</text>
+      <g transform="translate(95 170)"><ellipse cx="50" cy="16" rx="50" ry="16" fill="#d9c9f5"/><path d="M0 16v90c0 9 22 16 50 16s50-7 50-16V16" fill="#eee4fa"/><ellipse cx="50" cy="52" rx="50" ry="16" fill="none" stroke="#d9c9f5" stroke-width="4"/><ellipse cx="50" cy="86" rx="50" ry="16" fill="none" stroke="#d9c9f5" stroke-width="4"/><ellipse cx="50" cy="16" rx="50" ry="16" fill="#8a3ee0"/></g>
+      <g font-size="21" fill="#1a1133" font-weight="650">
+        <text x="32" y="350">• Accounts &amp; sessions</text>
+        <text x="32" y="392">• Entries &amp; bill lines</text>
+        <text x="32" y="434">• Rate chart</text>
+        <text x="32" y="476">• Voice recordings</text>
+        <text x="32" y="518">• Customer WhatsApp</text>
+      </g>
+      <rect x="32" y="570" width="226" height="110" rx="22" fill="#f3fbf6" stroke="#bfe5cf" stroke-width="2"/>
+      <text x="145" y="614" font-size="20" font-weight="800" fill="#1f8a55" text-anchor="middle">Data stays</text>
+      <text x="145" y="646" font-size="20" font-weight="800" fill="#1f8a55" text-anchor="middle">with the shop</text>
+    </g>
+  </svg>
+  <div class="pageno">05</div>
+</section>
+
+<!-- ============================ 6 · CLOSE ============================ -->
+<section class="slide s6" data-title="Close">
+  <div class="bg-blob" style="width:700px;height:700px;left:-260px;bottom:-320px;background:radial-gradient(circle,#ffffff14 0%,transparent 70%)"></div>
+  <div class="copy">
+    <span class="kicker" style="background:#ffffff1f;color:#fff">DukaanVoice</span>
+    <h2 style="margin-top:30px">Every kirana already runs on conversation.<br><em>This is the first khata that listens.</em></h2>
+    <p class="lead">Voice-first · Indian models · on-premise · built for the busiest counter in the country.</p>
+    <div class="sig hi">बोलो, हिसाब हो गया।</div>
+  </div>
+  <div class="logo"><img src="assets/logo.png" alt="DukaanVoice"></div>
+  <div class="pageno">06</div>
+</section>
+
+</div>
+<div class="nav" id="nav"></div>
+<script>
+  const slides = [...document.querySelectorAll(".slide")];
+  let index = Math.max(0, Math.min(slides.length - 1, (parseInt(location.hash.slice(1), 10) || 1) - 1));
+  function fit() {
+    const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    slides.forEach((slide) => { slide.style.transform = `translate(-50%, -50%) scale(${scale})`; });
+  }
+  function show(next) {
+    index = Math.max(0, Math.min(slides.length - 1, next));
+    slides.forEach((slide, i) => slide.classList.toggle("active", i === index));
+    history.replaceState(null, "", `#${index + 1}`);
+    document.getElementById("nav").textContent = `${index + 1} / ${slides.length} · ${slides[index].dataset.title} · ← → to navigate`;
+  }
+  addEventListener("keydown", (event) => {
+    if (["ArrowRight", "PageDown", " "].includes(event.key)) show(index + 1);
+    if (["ArrowLeft", "PageUp"].includes(event.key)) show(index - 1);
+    if (event.key === "Home") show(0);
+    if (event.key === "End") show(slides.length - 1);
+  });
+  addEventListener("click", (event) => show(index + (event.clientX > innerWidth / 2 ? 1 : -1)));
+  addEventListener("resize", fit);
+  addEventListener("hashchange", () => show((parseInt(location.hash.slice(1), 10) || 1) - 1));
+  fit();
+  show(index);
+</script>
+</body>
+</html>

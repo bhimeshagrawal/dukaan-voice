@@ -17,7 +17,7 @@ services:
       HOST: 0.0.0.0
       SECURE_SESSION_COOKIE: ${SECURE_SESSION_COOKIE:-off}
       OLLAMA_URL: http://ollama:11434
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-hf.co/arunmcops/Param-1-7B-GGUF:Q4_K_M}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
       HF_TOKEN: ${HF_TOKEN:-}
       HF_HOME: /models/huggingface
       LOCAL_TTS: ${LOCAL_TTS:-on}
@@ -75,7 +75,7 @@ services:
     command: ['ollama show "$$OLLAMA_MODEL" >/dev/null 2>&1 || exec ollama pull "$$OLLAMA_MODEL"']
     environment:
       OLLAMA_HOST: http://ollama:11434
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-hf.co/arunmcops/Param-1-7B-GGUF:Q4_K_M}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
     depends_on:
       ollama:
         condition: service_healthy

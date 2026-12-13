@@ -559,3 +559,31 @@ class ReplyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CompoundRateTests(unittest.TestCase):
+    def test_rate_announcement_with_a_compound_hindi_number(self):
+        for text, paise in [("आज दाल एक सौ चालीस रुपये किलो बिकेगी", 14000), ("aaj dal ek sau chalis rupaye kilo", 14000)]:
+            with self.subTest(text=text):
+                name, value, unit = bills.parse_rate_command(text)
+                self.assertEqual((value, unit), (paise, "kg"))
+                self.assertTrue(bills.plausible_name(name))
+
+    def test_number_words_never_become_part_of_an_item_name(self):
+        self.assertFalse(bills.plausible_name("Dal Ek Sau"))
+        self.assertTrue(bills.plausible_name("Arhar dal"))
+
+
+class HelperVerbTests(unittest.TestCase):
+    def test_trailing_hai_or_tha_does_not_block_a_credit_or_payment(self):
+        for phrase, expected in (
+            ("तरुण पाँच सौ रुपये उधार लेकर गया है", ("credit", "Tarun", 50000)),
+            ("तरुण 500 रुपये उधार ले गया था", ("credit", "Tarun", 50000)),
+            ("Tarun 500 lekar gaya hai", ("credit", "Tarun", 50000)),
+            ("तरुण 200 दे गया है", ("payment", "Tarun", 20000)),
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(REAL_LOCAL_RULES(phrase, None, [], []), expected)
+
+    def test_balance_question_keeps_its_hai(self):
+        self.assertEqual(REAL_LOCAL_RULES("तरुण का कितना बाकी है", None, ["Tarun"], [])[0], "balance")

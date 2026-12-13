@@ -205,8 +205,10 @@ def known_line_names(lines, items):
 
 def new_command(phrase, names, items):
     direct_phrase = re.sub(r",? (?:yaar|यार)$", "", phrase, flags=re.IGNORECASE)
+    # "तरुण 500 उधार लेकर गया है": the trailing helper verb only marks tense.
+    tenseless = re.sub(r" (?:hai|hain|tha|thi|है|हैं|था|थी|थे)$", "", direct_phrase, flags=re.IGNORECASE)
     for intent, pattern in DIRECT_COMMANDS:
-        match = pattern.fullmatch(direct_phrase)
+        match = pattern.fullmatch(direct_phrase) or (intent != "balance" and pattern.fullmatch(tenseless))
         if not match:
             continue
         heard = match["customer"]
@@ -296,6 +298,55 @@ def split_share_request(transcript):
     if match["garbled"] and not match["bill"]:
         return None  # Unknown words are only trusted after the word "bill".
     return match["rest"].strip(" ,")
+
+
+# "Ramesh 1 kilo chawal aur 5 kilo gehun le gaya, par 200 hi de paya": a bill plus a part payment.
+PAYMENT_TAIL = re.compile(
+    r"^(?P<rest>.+?)"
+    # A clear break before the payment: a comma, "lekin/par/aur", or "usne/wo". Without one,
+    # "Ramesh ko 5 kilo aloo 200 diya" stays a single credit.
+    r"(?:\s*[,।]\s*(?:(?:lekin|par|pr|magar|but|aur|और|लेकिन|पर|मगर)\s+)?(?:(?:usne|wo|woh|vo|उसने|वो|वह)\s+)?"
+    r"|\s+(?:lekin|par|pr|magar|but|aur|और|लेकिन|पर|मगर)\s+(?:(?:usne|wo|woh|vo|उसने|वो|वह)\s+)?"
+    r"|\s+(?:usne|wo|woh|vo|उसने|वो|वह)\s+)"
+    r"(?:(?:abhi|अभी|bas|बस|sirf|सिर्फ)\s+)?"
+    rf"(?P<amount>(?:₹|rs\.?\s*)?\d[\d,]*(?:\.\d{{1,2}})?\s*(?:{RUPEE_WORD}|rs\.?)?|(?:\S+ ){{0,2}}\S+?(?: (?:{RUPEE_WORD}))?)"
+    r"\s+(?:(?:hi|ही|only|bas|बस)\s+)?"
+    r"(?:de (?:gaya|gayi|gaye|gya|diya|diye|di|paya|payi|sakta hai|sakti hai|sake|dega|degi)|diya|diye|di|dega|degi"
+    r"|दे (?:गया|गई|गयी|गए|दिया|दिए|दी|पाया|पाई|सकता है|सकती है|सका|सकी)|दिया|दिए|दिये|दी|देगा|देगी"
+    r"|jama (?:kiya|kiye|kar diye|karaye)|जमा (?:किया|किए|किये|कर दिए|कराए)"
+    r"|(?:can |could )?(?:give|gave|pay|paid|pays|gives)(?: me)?)"
+    r"(?:\s+(?:hai|हैं|है|tha|था|only|hi|ही))*$",
+    re.IGNORECASE)
+ENGLISH_PAYMENT_TAIL = re.compile(
+    r"^(?P<rest>.+?)[\s,]+(?:but|and)\s+(?:he|she|they)\s+(?:can |could |will )?(?:only )?"
+    r"(?:give|gave|pay|paid|pays|gives)(?: me)?\s+"
+    rf"(?P<amount>(?:₹|rs\.?\s*)?\d[\d,]*(?:\.\d{{1,2}})?\s*(?:{RUPEE_WORD}|rs\.?)?)(?:\s+(?:only|now|for now))?$",
+    re.IGNORECASE)
+
+
+def spoken_paise(phrase):
+    """ "200", "200 रुपये", "दो सौ", "पचास रुपये" -> paise, or None."""
+    paise = amount_only(phrase)
+    if paise is not None:
+        return paise
+    words = re.sub(rf"\s*(?:{RUPEE_WORD})$", "", phrase).strip()
+    number = bills.parse_number(words) if words else None
+    return int(number * 100) if number else None
+
+
+def split_payment_tail(transcript):
+    """(the order, paise paid now) when the sentence ends with a part payment, else None."""
+    phrase = " ".join(unicodedata.normalize("NFKC", transcript).split()).strip(" .!?।,")
+    for pattern in (ENGLISH_PAYMENT_TAIL, PAYMENT_TAIL):
+        match = pattern.fullmatch(phrase)
+        if not match:
+            continue
+        rest = match["rest"].strip(" ,")
+        paise = spoken_paise(match["amount"].casefold().strip())
+        # The order before it must itself say what was bought, not just a name ("Ramesh 200 de gaya").
+        if paise and 0 < paise <= bills.MAX_LINE_PAISE * 1000 and len(rest.split()) >= 3:
+            return rest, paise
+    return None
 
 
 # "हाँ ये सही है", "haan bilkul theek hai", "ji haan sahi hai": a confirmation that carries no new value.

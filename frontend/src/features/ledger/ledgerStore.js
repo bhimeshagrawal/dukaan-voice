@@ -334,14 +334,20 @@ async function submit(audio, session, clip = null) {
         "नकद बिक्री दर्ज हो गई।", `Saved a cash sale of ${spokenAmount.format(entry.paise / 100)} rupees.`,
         entry.recordings?.[0]?.id ?? null);
     } else if (entry && !entry.removed_at) {
-      const amount = spokenAmount.format(Math.abs(entry.balance) / 100);
-      const balance = entry.balance > 0 ? `के ${amount} रुपये बाकी हैं।` :
-        entry.balance < 0 ? `के ${amount} रुपये अग्रिम हैं।` : "का हिसाब बराबर है।";
-      const englishBalance = entry.balance > 0 ? `${amount} rupees are outstanding.` :
-        entry.balance < 0 ? `${amount} rupees were paid in advance.` : "The balance is settled.";
-      reply = show("entrySaved", entry,
-        data.transcript, kind, `बही में दर्ज हो गया। ${customerName(hindi, "hi", entry.customer)} ${balance}`,
-        `Saved ${spokenAmount.format(entry.paise / 100)} rupees for ${entry.customer}. ${englishBalance}`,
+      // "… le gaya, par 200 hi diye": the bill and the part payment were both saved; say what is still due.
+      const partPayment = data.result.payment;
+      const paidEntry = partPayment ? entries.find(({ id }) => id === partPayment.entry_id) : null;
+      const due = paidEntry ? paidEntry.balance : entry.balance;
+      const amount = spokenAmount.format(Math.abs(due) / 100);
+      const balance = due > 0 ? `के ${amount} रुपये बाकी हैं।` :
+        due < 0 ? `के ${amount} रुपये अग्रिम हैं।` : "का हिसाब बराबर है।";
+      const englishBalance = due > 0 ? `${amount} rupees are outstanding.` :
+        due < 0 ? `${amount} rupees were paid in advance.` : "The balance is settled.";
+      const paid = partPayment ? spokenAmount.format(partPayment.paise / 100) : "";
+      reply = show("entrySaved", { ...entry, balance: due },
+        data.transcript, kind,
+        `बही में दर्ज हो गया। ${paid ? `${paid} रुपये जमा हुए। ` : ""}${customerName(hindi, "hi", entry.customer)} ${balance}`,
+        `Saved ${spokenAmount.format(entry.paise / 100)} rupees for ${entry.customer}. ${paid ? `${paid} rupees paid now. ` : ""}${englishBalance}`,
         entry.recordings?.[0]?.id ?? null);
     } else if (kind === "saved") {
       reply = show("previouslySaved", {}, data.transcript, "ok");
