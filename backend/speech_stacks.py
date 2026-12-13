@@ -50,8 +50,9 @@ class SpeechWorker:
 
     def request(self, **payload):
         with self.lock:
-            if not self.process or self.process.poll() is not None:
-                raise UserError(f"{self.label} is unavailable. Restart the application.")
+            if self.process is None or self.process.poll() is not None:
+                self.close()
+                self.start()
             try:
                 self.process.stdin.write(json.dumps(payload).encode() + b"\n")
                 self.process.stdin.flush()

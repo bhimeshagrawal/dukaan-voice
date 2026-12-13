@@ -58,7 +58,7 @@ export default function App({ account }) {
 
   const { t } = useLanguage();
   const state = useSyncExternalStore(subscribe, getSnapshot);
-  const { ledgerReady, phase, balances, entries, prices } = state;
+  const { ledgerReady, phase, balances, entries, prices, stock } = state;
   const busy = phase !== "idle";
   const visible = ledgerReady && phase !== "loading";
   const connection = ledgerReady ? "ready" : phase === "loading" ? "connecting" : "offline";
@@ -79,7 +79,7 @@ export default function App({ account }) {
           <LedgerActivity balances={balances} entries={entries} visible={visible} offline={phase === "offline"}
             phase={phase} playingId={state.playingId} commandError={state.commandError} response={state.response} />
         </div>
-        {screen.path === "/rates" && <ItemRates prices={prices} visible={visible} offline={phase === "offline"} />}
+        {screen.path === "/rates" && <ItemRates prices={prices} stock={stock} visible={visible} offline={phase === "offline"} />}
       </main>
       <nav className="workspace-nav" aria-label={t("mainNav")}>
         {screens.map((tab) => (

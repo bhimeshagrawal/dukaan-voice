@@ -1,8 +1,8 @@
 import { useLanguage } from "../../i18n/LanguageProvider.jsx";
-import { lineName, rateText } from "../ledger/format.js";
+import { formatNumber, lineName, rateText } from "../ledger/format.js";
 import { connectLedger } from "../ledger/ledgerStore.js";
 
-export default function ItemRates({ prices, visible, offline }) {
+export default function ItemRates({ prices, stock, visible, offline }) {
   const { language, t } = useLanguage();
 
   return (
@@ -19,6 +19,19 @@ export default function ItemRates({ prices, visible, offline }) {
           ))}
         </ul>
       ) : <p className="ledger-status">{t("noItemRates")}</p>)}
+      {visible && stock.length > 0 && (
+        <>
+          <h2>{t("stockReceived")}</h2>
+          <ul className="rate-list" aria-label={t("stockReceived")}>
+            {stock.map(({ name, unit, quantity }) => (
+              <li key={`${name}-${unit}`}>
+                <strong><bdi>{lineName(t, language, name)}</bdi></strong>
+                <span>{formatNumber(language, quantity)} {t(unit)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </section>
   );
 }

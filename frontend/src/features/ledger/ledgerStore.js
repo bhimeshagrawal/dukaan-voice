@@ -2,7 +2,7 @@ import { playAudio, playBrowserSpeech } from "../voice/playback.js";
 import { clipPayload, encodeWav, recordTurn } from "../voice/recording.js";
 import { languages, translate, uiError } from "../../i18n/messages.js";
 import { billMessage, commandMessage, customerName, itemCount, lineDetail, lineName } from "./format.js";
-import { requestLedger, requestRecording, requestSpeech } from "./ledgerApi.js";
+import { requestLedger, requestRecording, requestSpeech, requestVoiceCommand } from "./ledgerApi.js";
 
 const spokenAmount = new Intl.NumberFormat("hi-IN-u-nu-latn");
 const hindi = (key) => translate("hi", key);
@@ -11,6 +11,7 @@ let draft = null;
 let entries = [];
 let balances = [];
 let prices = [];
+let stock = [];
 let ledgerReady = false;
 let phase = "loading";
 let conversation = null;
@@ -34,7 +35,7 @@ export function getSnapshot() {
 
 function publish() {
   snapshot = {
-    phase, ledgerReady, draft, entries, balances, prices, response, savedEntry, commandError, playingId: playing?.id ?? null,
+    phase, ledgerReady, draft, entries, balances, prices, stock, response, savedEntry, commandError, playingId: playing?.id ?? null,
     conversationActive: Boolean(conversation), speakerWarning,
   };
   for (const listener of listeners) listener();
@@ -143,6 +144,11 @@ function openWhatsApp(result, language, transcript = "", readAloud = false) {
 }
 
 function showDraft(transcript = "", readAloud = false) {
+  if (draft.kind === "inventory") {
+    const key = draft.correcting ? "repeatInventory" : "confirmInventory";
+    return show(key, { items: draft.items }, transcript, "draft",
+      readAloud ? hindi(key) : "", translate("en", key));
+  }
   if (draft.kind === "phone") {
     if (!draft.phone) {
       return show("askWhatsAppNumber", { customer: draft.customer }, transcript, "draft",
@@ -197,6 +203,7 @@ function adoptLedger(data) {
   entries = data.entries;
   balances = data.balances;
   prices = data.prices ?? [];
+  stock = data.stock ?? [];
   if (savedEntry && entries.some((entry) => entry.id === savedEntry.id && entry.removed_at)) savedEntry = null;
   const sharedEntryId = data.result?.saved?.entry_id;
   if (sharedEntryId) savedEntry = entries.find(({ id, removed_at }) => id === sharedEntryId && !removed_at) ?? null;
@@ -281,6 +288,8 @@ export async function submitTypedAction(path, payload, language = "en") {
       }
     } else if (kind === "rate_saved") {
       show("rateSaved", data.result, "", kind);
+    } else if (kind === "inventory_saved") {
+      show("inventorySaved", data.result, "", kind);
     } else {
       show("cancelled", {}, "", kind);
     }
@@ -308,10 +317,7 @@ async function submit(audio, session, clip = null) {
   publish();
   let reply;
   try {
-    const data = await requestLedger("/api/command", {
-      payload: { audio, clip, draftId: draft?.id ?? null },
-      timeout: 180_000,
-    });
+    const data = await requestVoiceCommand({ audio, clip, draftId: draft?.id ?? null });
     setReplyLanguage(session, data.language);
     adoptLedger(data);
     const { kind, customer, paise, known, entry_id: entryId } = data.result;
@@ -324,6 +330,8 @@ async function submit(audio, session, clip = null) {
     } else if (kind === "phone_saved") {
       reply = show("whatsAppNumberUpdated", { customer: data.result.customer, phone: data.result.phone }, data.transcript,
         kind, "नंबर सेव हो गया।", "Number saved.");
+    } else if (kind === "inventory_saved") {
+      reply = show("inventorySaved", data.result, data.transcript, kind, hindi("inventorySaved"));
     } else if (kind === "rate_saved") {
       const { item, unit } = data.result;
       reply = show("rateSaved", { item, paise, unit }, data.transcript, kind,

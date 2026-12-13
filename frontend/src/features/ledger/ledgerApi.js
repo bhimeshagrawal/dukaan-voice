@@ -50,6 +50,17 @@ export async function requestRecording(id, signal) {
   return response.arrayBuffer();
 }
 
+export async function requestVoiceCommand(payload) {
+  const requestId = crypto.randomUUID().replaceAll("-", "");
+  const options = { payload: { ...payload, requestId }, timeout: 180_000 };
+  try {
+    return await requestLedger("/api/command", options);
+  } catch (error) {
+    if (!["connectionFailed", "timeout"].includes(error.messageKey)) throw error;
+    return requestLedger("/api/command", { ...options, timeout: 25_000 });
+  }
+}
+
 export async function requestSpeech(text, voice, signal) {
   const response = await fetch("/api/speech", {
     method: "POST",

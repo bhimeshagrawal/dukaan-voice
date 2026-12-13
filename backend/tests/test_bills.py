@@ -260,6 +260,51 @@ class PricingTests(LedgerCase):
         _, ledger = self.say("चाळीस रुपये", reply("set_price", rupees="40", item_text="चाळीस"))
         self.assertEqual(ledger["draft"]["paise"], 4000)
 
+    def test_bill_10_prices_multiple_unknown_items_without_dropping_a_line(self):
+        result, ledger = self.say(
+            "Put two kilos of rice, one packet of ragi biscuits and three pieces of neem soap on Sam's tab",
+            reply("bill", "Sam", items=[item("rice", "2", "kg"), item("ragi biscuits", "1", "pc"),
+                                       item("neem soap", "3", "pc")]),
+        )
+        self.assertEqual((result["kind"], ledger["draft"]["pricingItem"]), ("pricing", "Ragi biscuits"))
+        self.assertEqual([line["paise"] for line in ledger["draft"]["items"]], [12000, None, None])
+
+        with self.assertRaisesRegex(UserError, "one item and its rate"):
+            self.say("Ragi biscuits are fifty rupees a packet and neem soap is twenty five rupees a piece",
+                     reply("set_price", rupees="50", item_text="Ragi biscuits", unit="pc"))
+        with self.assertRaisesRegex(UserError, "rate of Ragi biscuits"):
+            self.say("haan")
+        self.assertEqual(self.ledger()["draft"], ledger["draft"])
+
+        result, ledger = self.say("Neem soap is twenty five rupees a piece", reply("set_price", rupees="25", unit="pc"))
+        self.assertEqual((result["kind"], ledger["draft"]["pricingItem"]), ("pricing", "Ragi biscuits"))
+        self.assertEqual([line["paise"] for line in ledger["draft"]["items"]], [12000, None, 7500])
+        self.assertFalse(ledger["entries"])
+        self.assertEqual(len(ledger["prices"]), len(PRICES))
+
+        result, ledger = self.say("That will be fifty rupees per packet", reply("set_price", rupees="50", unit="pc"))
+        self.assertEqual((result["kind"], ledger["draft"]["paise"]), ("readback", 24500))
+        self.say("haan")
+        ledger = self.ledger()
+        self.assertEqual([line["paise"] for line in ledger["entries"][0]["items"]], [12000, 5000, 7500])
+        self.assertIn({"name": "Ragi biscuits", "unit": "pc", "paise": 5000}, ledger["prices"])
+        self.assertIn({"name": "Neem soap", "unit": "pc", "paise": 2500}, ledger["prices"])
+
+    def test_pending_rate_cannot_be_filled_with_an_unspoken_or_unrelated_price(self):
+        self.say("Sam took one packet of ragi biscuits", reply("bill", "Sam", items=[item("ragi biscuits", "1", "pc")]))
+        before = self.ledger()["draft"]
+        with self.assertRaisesRegex(UserError, "rate for Ragi biscuits"):
+            self.say("A bar of neem soap costs fifty", reply("set_price", rupees="50", item_text="neem soap"))
+        with self.assertRaisesRegex(UserError, "can't match"):
+            self.say("fifty rupees", reply("set_price", rupees="1"))
+        self.assertEqual(self.ledger()["draft"], before)
+
+    def test_missing_model_quantity_identifies_the_item_for_a_retry(self):
+        with self.assertRaisesRegex(UserError, "missed the quantity for Ragi biscuits"):
+            self.say("One packet of ragi biscuits and two pieces of neem soap, paid in cash",
+                     reply("cash_sale", items=[item("ragi biscuits", None, "pc"), item("neem soap", "2", "pc")]))
+        self.assertIsNone(self.ledger()["draft"])
+
     def test_bill_17_new_command_during_pending_bill_is_refused_with_hint(self):
         self.say("Ramesh 1 sabun le gaya", reply("bill", "Ramesh", items=[item("sabun", "1", "pc")]))
         with self.assertRaisesRegex(UserError, "waiting for the rate of Sabun"):

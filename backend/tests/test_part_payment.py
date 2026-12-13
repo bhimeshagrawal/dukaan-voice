@@ -49,6 +49,19 @@ class PartPaymentTests(unittest.TestCase):
         self.assertEqual((bill["paise"], payment["kind"], payment["paise"], payment["balance"]),
                          (14000, "payment", 5000, 9000))
 
+    def test_english_spoken_part_payment_survives_two_missing_rates(self):
+        result, ledger = self.say(
+            "Ramesh 2 packet ragi biscuits and 3 piece neem soap le gaya but he only paid fifty rupees"
+        )
+        self.assertEqual((result["kind"], ledger["draft"]["pricingItem"]), ("pricing", "Ragi biscuits"))
+        result, ledger = self.say("forty rupees a packet")
+        self.assertEqual((result["kind"], ledger["draft"]["pricingItem"]), ("pricing", "Neem soap"))
+        self.assertFalse(ledger["entries"])
+        result, ledger = self.say("25 rupees a piece")
+        self.assertEqual((result["kind"], result["payment"]["paise"], ledger["draft"]), ("saved", 5000, None))
+        payment, bill = ledger["entries"]
+        self.assertEqual((bill["paise"], payment["paise"], payment["balance"]), (15500, 5000, 10500))
+
     def test_cancelling_the_bill_drops_the_part_payment(self):
         self.say("Ramesh 2 sabun le gaya, par 50 hi diye")
         result, ledger = self.say("cancel")

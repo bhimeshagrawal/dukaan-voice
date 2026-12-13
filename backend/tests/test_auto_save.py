@@ -53,6 +53,14 @@ class AutoSaveTests(unittest.TestCase):
                 self.assertEqual((result["kind"], after["balances"][0]["paise"], after["entries"]),
                                  ("balance", 20000, ledger["entries"]))
 
+    def test_noisy_receiver_or_missing_receiver_preserves_english_payment_direction(self):
+        self.enterContext(patch.dict(os.environ, {"AUTO_SAVE": "on"}))
+        self.say("Sam took three hundred rupees")
+        for transcript, balance in (("Sam gave may one hundred rupees", 20000), ("Sam gave one hundred rupees", 10000)):
+            with self.subTest(transcript=transcript):
+                _, ledger = self.say(transcript)
+                self.assertEqual((ledger["entries"][0]["kind"], ledger["balances"][0]["paise"]), ("payment", balance))
+
     def test_voice_transaction_increases_due_then_repayment_restores_it(self):
         self.enterContext(patch.dict(os.environ, {"AUTO_SAVE": "on"}))
         self.say("Bhimesh 30 le gaya")
@@ -162,6 +170,19 @@ class AutoSaveTests(unittest.TestCase):
         self.assertEqual(status, 200, payload)
         self.assertEqual((payload["result"]["kind"], payload["result"]["auto"], payload["draft"]), ("saved", True, None))
         self.assertEqual(payload["balances"][0]["paise"], 25000)
+
+    def test_retry_of_a_committed_voice_request_returns_the_same_entry(self):
+        ledger = "f" * 32
+        payload = {"audio": "YXVkaW8=", "draftId": None, "requestId": "b" * 32}
+        with patch.dict(os.environ, {"AUTO_SAVE": "on", "SAVE_RECORDINGS": "off"}), \
+                patch.object(app.VOICE, "transcribe", return_value=("Ramesh 250 lekar gaya", "hi")) as transcribe:
+            first_status, first = self.post("/api/command", ledger, payload)
+            retry_status, retry = self.post("/api/command", ledger, payload)
+            changed_status, _ = self.post("/api/command", ledger, {**payload, "audio": "YQ=="})
+        transcribe.assert_called_once()
+        self.assertEqual((first_status, retry_status, changed_status), (200, 200, 409))
+        self.assertEqual(retry["result"], first["result"])
+        self.assertEqual((len(retry["entries"]), retry["balances"][0]["paise"]), (1, 25000))
 
     def test_tap_save_links_recording_when_auto_save_is_off(self):
         self.enterContext(patch.dict(os.environ, {"AUTO_SAVE": "off"}))

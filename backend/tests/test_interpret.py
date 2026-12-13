@@ -37,6 +37,19 @@ class InterpretationTests(unittest.TestCase):
         self.assertIn("credit", schema["properties"]["intent"]["enum"])
         self.assertNotIn("yes", schema["properties"]["intent"]["enum"])
 
+    def test_draft_item_names_and_rate_target_stay_in_the_input_json(self):
+        draft = {"correcting": 0, "pricing": 1, "items": [
+            commands.bills.new_line("Ragi biscuits", 1, "pc"),
+            commands.bills.new_line("Neem soap", 2, "pc"),
+        ]}
+        self.assertEqual(self.parse("It costs fifty rupees per piece", "set_price", rupees="50", draft=draft),
+                         ("set_price", None, {"paise": 5000, "unit": None, "index": 1}))
+        messages, _ = self.model.extract.call_args.args
+        self.assertNotIn("Neem soap", messages[0]["content"])
+        self.assertEqual(json.loads(messages[1]["content"])["bill_draft"], {
+            "items": ["Ragi biscuits", "Neem soap"], "waiting_for_rate": "Neem soap",
+        })
+
     def test_model_cannot_supply_a_confirmation_the_user_did_not_say(self):
         self.model.extract.return_value = json.dumps({
             "intent": "yes", "customer_text": None, "customer": None, "rupees": None,
@@ -47,10 +60,15 @@ class InterpretationTests(unittest.TestCase):
         )
 
     def test_amount_is_converted_exactly(self):
-        self.assertEqual(
-            self.parse("आज सीमा ने 875 रुपये 50 पैसे जमा किए।", "payment", "Seema", "875.50", customer_text="सीमा"),
-            ("payment", "Seema", 87550),
-        )
+        for transcript, name in (
+            ("आज सीमा ने 875 रुपये 50 पैसे जमा किए।", "सीमा"),
+            ("Seema deposited eight hundred and seventy-five rupees and fifty paise against the account.", "Seema"),
+        ):
+            with self.subTest(transcript=transcript):
+                self.assertEqual(self.parse(transcript, "payment", "Seema", "875.50", customer_text=name),
+                                 ("payment", "Seema", 87550))
+                with self.assertRaisesRegex(UserError, "match to what you said"):
+                    self.parse(transcript, "payment", "Seema", "875", customer_text=name)
 
     def test_amount_must_be_positive_bounded_decimal_rupees(self):
         for amount in (None, 500, True, "0", "-10", "1e3", "1.001", "100000000.01"):
@@ -128,6 +146,27 @@ class InterpretationTests(unittest.TestCase):
                 self.model.extract.return_value = json.dumps({**payment, "rupees": "20"})
                 self.assertEqual(self.interpreter.interpret(transcript, None, language=language),
                                  ("payment", "Ramesh", 2000))
+
+    def test_primary_language_credit_rejects_a_model_amount_that_was_not_spoken(self):
+        cases = (
+            ("en", "Ramesh", "Please record that Ramesh now owes 250 rupees for the loan."),
+            ("hi", "रमेश", "बही में लिख दीजिए कि रमेश पर इस उधार के लिए ढाई सौ रुपये बकाया हैं।"),
+            ("hi", "रमेश", "Please note कर लो कि रमेश के account में इस loan के लिए 250 rupees outstanding हैं।"),
+        )
+        for language, name, transcript in cases:
+            with self.subTest(transcript=transcript):
+                credit = {"intent": "credit", "customer_text": name, "customer": "Ramesh", "rupees": "750"}
+                self.model.extract.return_value = json.dumps(credit)
+                with self.assertRaisesRegex(UserError, "match to what you said"):
+                    self.interpreter.interpret(transcript, None, language=language)
+                self.model.extract.return_value = json.dumps({**credit, "rupees": "250"})
+                self.assertEqual(self.interpreter.interpret(transcript, None, language=language),
+                                 ("credit", "Ramesh", 25000))
+
+    def test_customer_and_amount_without_direction_are_not_an_entry(self):
+        for phrase, name in (("Sam three hundred rupees", "Sam"), ("रमेश ने तीन सौ रुपये", "रमेश")):
+            with self.subTest(phrase=phrase), self.assertRaisesRegex(UserError, "took it on credit or paid"):
+                self.parse(phrase, "credit", "Sam", "300", customer_text=name)
 
     def test_complete_kullu_spelling_wins_over_truncated_model_output(self):
         names = ["Kullu", "Kul"]

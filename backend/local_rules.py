@@ -98,7 +98,7 @@ DIRECT_COMMANDS = (
         re.IGNORECASE,
     )),
     ("payment", re.compile(
-        rf"{ENGLISH_CUSTOMER} (?:paid(?: back| me)?|repaid|gave me) {AMOUNT_PHRASE}", re.IGNORECASE,
+        rf"{ENGLISH_CUSTOMER} (?:paid(?: back| me)?|repaid|gave(?: me| may)?) {AMOUNT_PHRASE}", re.IGNORECASE,
     )),
     ("balance", re.compile(rf"how much does {ENGLISH_CUSTOMER} (?:still )?owe", re.IGNORECASE)),
     ("balance", re.compile(rf"(?:what is |what['’]s )?{ENGLISH_CUSTOMER}['’]s (?:outstanding )?balance", re.IGNORECASE)),
@@ -359,7 +359,7 @@ PAYMENT_TAIL = re.compile(
 ENGLISH_PAYMENT_TAIL = re.compile(
     r"^(?P<rest>.+?)[\s,]+(?:but|and)\s+(?:he|she|they)\s+(?:can |could |will )?(?:only )?"
     r"(?:give|gave|pay|paid|pays|gives)(?: me)?\s+"
-    rf"(?P<amount>(?:₹|rs\.?\s*)?\d[\d,]*(?:\.\d{{1,2}})?\s*(?:{RUPEE_WORD}|rs\.?)?)(?:\s+(?:only|now|for now))?$",
+    rf"(?P<amount>(?:₹|rs\.?\s*)?(?:\d[\d,]*(?:\.\d{{1,2}})?|{bills.NUMBER})\s*(?:{RUPEE_WORD}|rs\.?)?)(?:\s+(?:only|now|for now))?$",
     re.IGNORECASE)
 
 

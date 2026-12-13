@@ -32,6 +32,7 @@ Turn the screen toward them.
 4. **Fixing a mistake.** 🎤 "Pichli entry hatao". "One sentence undoes it. The entry isn't deleted, though. It stays on the list, struck through, so nobody can quietly rewrite history."
 5. **Proof for every entry ⭐ (slow down here).** Tap ▶ on Ramesh's bill and the original recording plays. "This is my favourite part. Every entry keeps the shopkeeper's own voice. When a customer says 'maine itna nahi liya,' the owner just presses play."
 6. **The bill on WhatsApp.** 🎤 "Ramesh ko bill bhejo". "The first time, it asks for his number by voice and reads it back digit by digit. I say 'haan', and WhatsApp opens with the bill ready to send. After that it remembers the number."
+7. **Stock without a customer.** 🎤 "Stock received. Two kilos of rice and three packets of soap." Open **Rates** and show both rows under **Stock received**.
 
 ## What makes it different (60 sec)
 
@@ -41,7 +42,7 @@ Turn the screen toward them.
 >
 > **Two: proof by voice.** Recording every entry turns it from a number on a screen into evidence.
 >
-> **Three: Indian AI that runs on our own machine.** Speech recognition is SraVaani from IISc, understanding is BharatGen's Param-1, and the voice is AI4Bharat's Indic Parler-TTS. None of it calls OpenAI or Google. A shop's credit book stays with the shop, and there's no per-request AI bill."
+> **Three: inference runs on our own machine.** SraVaani from IISc transcribes the recording, Gemma 4 E4B interprets commands when the app needs it, and AI4Bharat's Indic Parler-TTS speaks the reply when needed. A shop's credit book stays with the shop, and there's no per-request AI bill."
 
 ## Where we need your help (30 sec)
 
@@ -71,7 +72,7 @@ Why it's hard for them:
 
 ### 30-second answer
 
-> "Five steps. The browser records the shopkeeper's voice. SraVaani, the IISc speech model, turns it into text. Then we decide what the text means. Common phrases like 'pichli entry hatao' or 'bill bhejo' are matched by our own rules, instantly, with no AI. For everything else, BharatGen's Param-1 model pulls out structured data: the customer, the items and the quantities. It never computes anything. Then our server checks every number against what was actually said, prices each item from the shop's rate chart, does all the maths in exact paise, and saves to Postgres along with the voice clip. Finally the reply is spoken back in Hindi or English. All of the AI runs on our own machine."
+> "The browser records the shopkeeper's voice, and SraVaani turns it into text. Our rules understand common phrases like 'pichli entry hatao' or 'bill bhejo'. When the rules need help, Gemma 4 E4B extracts the customer, items and quantities. The server checks the amounts, prices each item, calculates the total in exact paise and saves it with the recording. Then the app speaks the reply. The models run on our own machine."
 
 ### The full flow, with one example
 
@@ -82,7 +83,7 @@ Example: 🎤 *"Ramesh 2 kilo chawal aur 1 kilo dal le gaya"*
 | 1 | **Capture** | The browser records with the mic. It makes a 16 kHz mono WAV for the speech model and also keeps the small compressed clip (about 2 KB/s) for playback. | `frontend/src/features/voice/recording.js` |
 | 2 | **Speech to text** | The server checks the audio (between 0.1 s and 30 s, correct format). SraVaani-1.0 transcribes it and detects the language. The model stays loaded in its own process, so there's no startup delay per command. | `backend/voice.py`, `backend/speech_stacks.py` |
 | 3a | **Understanding: rules first** | Undo, share on WhatsApp, yes/no, rate changes, phone numbers, Hinglish units (dedh, paav, darjan) and Devanagari spelling variants are matched by local rules. This is instant and needs no AI. | `backend/local_rules.py`, `backend/bills.py` |
-| 3b | **Understanding: model when needed** | Anything the rules don't cover goes to Param-1-7B (via Ollama) with a strict JSON schema. The model can only return fields like `intent`, `customer`, `items` and `quantity`, and it's given the shop's known customers and items as context. | `backend/commands.py` |
+| 3b | **Understanding: model when needed** | Gemma 4 E4B runs through Ollama and returns structured fields such as `intent`, `customer`, `items` and `quantity`. The command includes the shop's known item names when relevant. | `backend/commands.py` |
 | 4 | **Verify** | Every quantity and rate the model returns is checked against the numbers actually in the transcript. If the model "heard" a number nobody said, it's rejected with "please repeat". | `bills.numbers_were_spoken` |
 | 5 | **Compute** | The server prices each line from the rate chart, converts units (g→kg, dozen→pieces) and computes the totals in integer paise. If an item has no rate, it asks "Dal: what is the rate?" once and saves the answer. | `backend/bills.py` |
 | 6 | **Save** | The entry, its item lines and the voice clip are stored in PostgreSQL. Balances are calculated from entries in SQL, and removed entries are excluded. Even failed commands keep their recording for later review. | `backend/app.py`, `backend/recordings.py` |
@@ -97,7 +98,7 @@ On screen: an itemized card (Chawal 2 kg × ₹60 = ₹120, Dal 1 kg × ₹140 =
 ### Follow-up questions
 
 **"Why not just use GPT or Whisper?"**
-Three reasons. Indian models handle Hinglish and Indian names better. A shop's credit data shouldn't go to a foreign cloud. And local inference has no per-request cost. Our first version used Whisper on Groq's cloud. We moved to Indian models that run locally.
+SraVaani serves the Indian-language speech pipeline, and we verified English, Hindi, and Hinglish commands end to end. Local inference keeps the shop's data on its own machine and avoids per-request model fees.
 
 **"How fast is it?"**
 Rule-based commands resolve as soon as the speech is transcribed. Commands that go to the model take longer on a laptop CPU, and a GPU or a hosted model would reduce that. *(Measure real timings before the session and quote those.)*
@@ -106,7 +107,7 @@ Rule-based commands resolve as soon as the speech is transcribed. Commands that 
 Each shop has its own account and ledger. Each command checks that the pending entry hasn't changed in the meantime and locks the shop's ledger while it saves, so a second tab can't overwrite the first.
 
 **"How do you know it's correct?"**
-124 automated tests run against Postgres. They cover bills, rates, undo, WhatsApp sharing, spoken numbers and recordings, with the AI models mocked out so the logic is tested on its own.
+The final run passed 184 backend tests, 20 core localhost voice checks, and 14 inventory, noise, and missing-word checks. See the [final localhost verification](../README.md#final-localhost-verification) for coverage and observed results.
 
 **"Stack?"**
-React and Vite on the frontend, a Python server, PostgreSQL, and Ollama for Param-1. SraVaani and Parler-TTS run in their own worker processes. Everything starts with one `docker compose up`.
+React and Vite on the frontend, a Python server, PostgreSQL, and Ollama for Gemma 4 E4B. SraVaani and Parler-TTS run in their own worker processes. Everything starts with one `docker compose up`.

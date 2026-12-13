@@ -16,7 +16,7 @@ The installed `gemma4:e4b` Ollama model occupies about 6.6 GB. The exact downloa
 
 ## Demo walkthrough
 
-Before a full-pipeline demo, check that `docker compose exec ollama ollama list` shows `gemma4:e4b` and that the app logs report both speech workers ready. Sign in to a fresh test ledger and open **Voice**. These scripted examples use the local command rules and save automatically; they do not prove that Gemma fallback works. For faster spoken replies, demo with a browser that has a local voice installed for the chosen language.
+Before a full-pipeline demo, check that `docker compose exec ollama ollama list` shows `gemma4:e4b` and that the app logs report both speech workers ready. Sign in to a fresh test ledger and open **Voice**. These walkthrough commands use local parsing with auto-save enabled. The verification run below also exercised Gemma fallback with longer balance questions in English, Hindi, and Hinglish. For faster spoken replies, demo with a browser that has a local voice installed for the chosen language.
 
 **Hindi — rate, bill, and repayment**
 
@@ -30,6 +30,11 @@ Before a full-pipeline demo, check that `docker compose exec ollama ollama list`
 1. **“Sam took three hundred rupees.”** — saves ₹300 in credit.
 2. **“Sam paid one hundred rupees.”** — records a ₹100 repayment and leaves ₹200 due.
 3. **“What is Sam’s balance?”** — reads the ₹200 balance without adding an entry.
+
+**English — stock intake and batch rates**
+
+1. **“Stock received. Two kilos of rice and three packets of soap.”** — records both quantities against the shop. Open **Rates** and look under **Stock received**.
+2. **“Update rates. Rice fifty rupees per kilo and milk twenty-five rupees per litre.”** — saves both selling rates in one update.
 
 Open **Ledger** to inspect the two entries or replay a voice clip, and **Rates** to show the saved price. To demonstrate WhatsApp, open a bill's share dialog with test data; the app prepares the message, but WhatsApp sends it only if you tap Send there.
 
@@ -65,8 +70,9 @@ Keep number normalization immediately before TTS tokenization. Spell out amounts
 
 Speak a whole order, for example "Ramesh 2 kilo chawal, 1 kilo arhar dal aur 2 packet doodh le gaya". The command model lists the items it heard. The server prices them from the shop's rate chart, converts units (g → kg, dozen → pieces) and computes every total in [backend/bills.py](backend/bills.py). Any quantity or rate the model returns that wasn't spoken is refused.
 
-- **New item:** the app asks "Sabun: what is the rate?" and remembers the answer when it saves the bill.
+- **New items:** the app asks for each missing rate in turn and remembers the answers when it saves the bill. Name an item to give its rate out of order.
 - **Set a rate directly:** "Chawal ka rate 65 rupaye kilo", or announce today's price: "aloo 5rs kilo k hisab se aaj bechunga", "aaj tamatar 40 rupaye kilo". The app saves the rate automatically.
+- **Receive stock without a customer:** "Add stock two kilos of rice and three packets of soap." The **Rates** page shows the total quantities received. For batch prices, say "Update rates rice 50 rupees per kilo and soap 25 rupees a piece." A stock intake can also include selling rates after the quantities.
 - **Rates from orders:** a rate said inside an order, or given when the app asks, is saved with the bill and used for later bills.
 - **Edit a pending bill:** say "dal do kilo", "chawal 65 ka", or "Parle-G hatao" while the app is still waiting for a rate. With spoken confirmation enabled, you can also edit or round off a complete bill before saving it.
 - **Cash sales:** "…cash mein" records the sale without changing any balance.
@@ -82,6 +88,18 @@ TEST_DATABASE_URL=postgresql://dukaanvoice:<password>@127.0.0.1:5432/dukaanvoice
 ```
 
 Create the test database first. The database tests create and drop a temporary schema per test. The tests mock the speech and command models, so they run without Ollama or a Hugging Face token.
+
+### Final localhost verification
+
+On 13 December 2026, the QA build ran on localhost with SraVaani-1.0, `gemma4:e4b`, and Indic Parler-TTS. The recorded-audio checks used disposable shop accounts and covered English, Hindi, and Hinglish.
+
+| Check | Result | Coverage |
+|---|---|---|
+| Backend regression suite | 184 passed | Ledger and account isolation, itemized billing, strict confirmation, inventory, replay protection, and speech handling |
+| Core localhost voice checks | 20 passed | Credit, repayment, undo, Gemma balance queries, several missing rates, recording playback, WhatsApp number confirmation, and Hindi server speech |
+| Inventory, noise, and missing-word checks | 14 passed | Two-item stock intake, batch rates, recordings with added noise, omitted words, and rejection of incomplete updates |
+
+The bill with two missing rates saved ₹140 in credit and ₹50 in payment, leaving ₹90 due. The browser showed both saved stock quantities, 2 kg of rice and 3 packets of soap. Earlier regional speech-recognition cases remain open outside the three languages exercised in this run.
 
 ## Database
 
@@ -114,5 +132,5 @@ The browser's compressed recording is stored (Opus/WebM in Chrome, about 2 KB a 
 With auto-save enabled, entries save as soon as the command can be understood with the required details, whether parsed by the local rules or the model. There is no routine confirmation. Saved voice entries show a recording you can replay.
 
 - **Wrong entry?** Tap **Delete** on the save result, say "pichli entry hatao" (or "nahi, ye galat hai" within 10 minutes), or tap **Remove** in the history. It stays in the list, struck through, and stops counting in every balance.
-- **Unknown rate:** a bill still asks "Sabun: what is the rate?" once, then saves.
+- **Unknown rates:** a bill stays pending until all its items have rates.
 - `AUTO_SAVE=off` shows a draft before saving. Say "haan" or tap **Save entry** after checking it.

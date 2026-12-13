@@ -115,7 +115,15 @@ def parse_number(text):
         return max(values) if values else None
     return None
 
-RUPEES = r"(?:rs\.?|₹|rupaye|rupay|rupees?|रुपये|रुपए|रुपया|रुपीस|रुपीज़|रुपीज|रूपीस)"
+RUPEES = r"(?:rs\.?|₹|rupaye|rupay|rupees?|रुपये|रुपए|रुपया|रुपियाँ|रुपियां|रुपीस|रुपीज़|रुपीज|रूपीस)"
+MONEY_NUMBER = rf"(?:\d+(?:,\d+)*(?:\.\d+)?|(?:{_WORDS}|{_UNITS})(?:[ -](?:{_WORDS}|{_UNITS}|and))*)"
+SPOKEN_MONEY = re.compile(
+    rf"(?<!\w)(?P<rupees>{MONEY_NUMBER})\s*{RUPEES}(?!\w)"
+    rf"(?:\s+(?:(?:and|aur|और)\s+)?(?P<paise>{MONEY_NUMBER})\s+(?:pais[ae]|पैसा|पैसे)(?!\w))?",
+    re.IGNORECASE,
+)
+
+
 SEPARATOR = re.compile(r"\s*(?:,|\band\b|\baur\b|और|&)\s*", re.IGNORECASE)
 # Verbs for a credit bill (customer took goods) or the shopkeeper giving goods.
 TOOK_AWAY = r"(?:le(?: ?ka?r|ke)? (?:gaya|gayi|gaye|gya|gyi|gye)|lai (?:gaen|gaye|gayi|gawa|gaya)|ले(?: ?कर|के)? (?:गया|गई|गयी|गए|गये))"
@@ -199,15 +207,18 @@ def grocery_names(name):
     return (name, *groups, *(term for term, keys in GROCERY_TERMS.items() if keys & groups))
 
 
-def grocery_mentions(text):
-    """Find complete catalog terms, ignoring smaller terms inside a longer recognized name."""
+def grocery_mentions(text, item_names=()):
+    """Find complete known items, ignoring smaller terms inside a longer recognized name."""
+    item_names = {item_key(name) for name in item_names}
+    max_words = max(MAX_GROCERY_WORDS, max((len(name.split()) for name in item_names), default=0))
     for clause in re.split(r"[,;.!?।؟،]+", text):
         words = clause.split()
         covered_until = 0
         for start in range(len(words)):
-            for end in range(min(len(words), start + MAX_GROCERY_WORDS), start, -1):
+            for end in range(min(len(words), start + max_words), start, -1):
                 name = " ".join(words[start:end])
-                if item_key(name) in GROCERY_TERMS:
+                key = item_key(name)
+                if key in item_names or key in GROCERY_TERMS:
                     if end > covered_until:
                         yield name
                         covered_until = end
@@ -521,7 +532,7 @@ PRICE_EDIT = re.compile(
     re.IGNORECASE,
 )
 PRICE_ANSWER = re.compile(
-    rf"(?:₹\s*)?(?P<price>{NUMBER})\s*{RUPEES}?\s*(?:(?:per|ka|ki|ke|का|की|के|ek|एक|प्रति)\s+){{0,2}}(?P<punit>{UNIT_PATTERN})?(?: (?:ka|ki|ke|का|की|के|hai|है))?",
+    rf"(?:₹\s*)?(?P<price>{NUMBER})\s*{RUPEES}?\s*(?:(?:per|an?|ka|ki|ke|का|की|के|ek|एक|प्रति)\s+){{0,2}}(?P<punit>{UNIT_PATTERN})?(?: (?:ka|ki|ke|का|की|के|hai|है))?",
     re.IGNORECASE,
 )
 TO_CREDIT = re.compile(r"(?:udhaar|udhar|उधार)(?: (?:mein|me|में))?(?: (?:daalo|daal do|likho|likh do|kar do|डालो|लिखो))?", re.IGNORECASE)
@@ -647,6 +658,27 @@ def spoken_numbers(transcript):
     return numbers | compound_numbers(tokens)
 
 
+def parse_money_number(text):
+    tokens = number_key(text.casefold().replace(",", "").replace("-", " ")).split()
+    return max(compound_numbers(token for token in tokens if token != "and"), default=None)
+
+
+def spoken_currency_amounts(transcript):
+    """Read complete expressions like 'two hundred and fifty rupees' or '875 रुपये 50 पैसे'."""
+    values = set()
+    for match in SPOKEN_MONEY.finditer(" ".join(transcript.split())):
+        rupees = parse_money_number(match["rupees"])
+        if rupees is None:
+            continue
+        if match["paise"] is None:
+            values.add(rupees)
+            continue
+        paise = parse_money_number(match["paise"])
+        if rupees.denominator == 1 and paise is not None and 0 <= paise < 100 and paise.denominator == 1:
+            values.add(rupees + paise / 100)
+    return values
+
+
 def numbers_were_spoken(values, transcript):
     """True when every model number appears in the transcript (allowing ×1000 unit scaling)."""
     spoken = spoken_numbers(transcript)
@@ -709,6 +741,142 @@ def parse_rate_command(phrase):
             unit = UNIT_ALIASES.get(match["unit"].casefold()) if match["unit"] else None
             return match["name"], int(price * 100), PRICE_UNIT.get(unit) if unit else None
     return None
+
+
+# Stock intake and batch rate updates never enter a customer's ledger.
+STOCK_QTY = rf"(?:{MONEY_NUMBER}|{'|'.join(PAAV_WORDS)})"
+STOCK_UNIT_ALIASES = {
+    **UNIT_ALIASES, "pack": "pc", "packs": "pc", "पैक": "pc",
+    # English speech recognition can spell a liquid unit as "litter".
+    "litter": "l", "litters": "l",
+}
+STOCK_UNITS = "(?:" + "|".join(sorted(map(re.escape, STOCK_UNIT_ALIASES), key=len, reverse=True)) + ")"
+STOCK_PREFIX = re.compile(
+    r"^(?:(?:please|pl[sz]|कृपया|प्लीज़|प्लीज)\s+)?"
+    r"(?:add(?: new)?(?: stock| inventory| to (?:stock|inventory))|(?:record|log) (?:stock|inventory)|"
+    r"(?:stock|inventory) (?:received|intake|add(?: kar(?:o| do))?|mein (?:add karo|add kar do|jodo))|"
+    r"received (?:new )?(?:stock|inventory)|restocked|new stock|"
+    r"(?:स्टॉक|इन्वेंटरी) (?:आया|आई|जोड़ो|जोड़ दो|ऐड करो|एड करो|में (?:जोड़ो|जोड़ दो|डालो|ऐड करो|एड करो|ऐड कर दो|एड कर दो))|"
+    rf"(?:stock|inventory|स्टॉक|इन्वेंटरी)(?: (?:mein|में))?(?=\s+{STOCK_QTY}\s*{STOCK_UNITS}(?:\s|$)))"
+    r"(?=\s|[:,]|$)\s*[:,]?\s*", re.IGNORECASE,
+)
+STOCK_SUFFIX = re.compile(
+    r"\s+(?:to (?:my |the )?(?:stock|inventory)|(?:stock|inventory) mein (?:add karo|add kar do|jodo)|"
+    r"(?:स्टॉक|इन्वेंटरी) में (?:जोड़ो|जोड़ दो|डालो|ऐड करो|एड करो|ऐड कर दो|एड कर दो))$",
+    re.IGNORECASE,
+)
+RATE_BATCH = re.compile(
+    r"^(?:(?:please|कृपया)\s+)?(?:set (?:the )?rates|update (?:the )?(?:rates|rate chart)|rate chart update|"
+    r"today'?s rates|aaj ke rates|आज के (?:रेट|दाम)|रेट अपडेट करो|दाम बदलो)\s*[:,]?\s+",
+    re.IGNORECASE,
+)
+STOCK_STARTS = re.compile(rf"(?<!\S){STOCK_QTY}\s*{STOCK_UNITS}(?=\s|$)", re.IGNORECASE)
+UNCLEAR_STOCK_START = re.compile(
+    rf"^(?:had stock|had stopped|add stop)\s+{STOCK_QTY}\s*{STOCK_UNITS}(?=\s|$)", re.IGNORECASE,
+)
+STOCK_QUANTITY = (
+    re.compile(rf"(?P<qty>{STOCK_QTY})\s*(?P<unit>{STOCK_UNITS})\s+(?:of\s+)?(?P<name>.+)", re.IGNORECASE),
+    re.compile(rf"(?P<name>.+?)\s+(?P<qty>{STOCK_QTY})\s*(?P<unit>{STOCK_UNITS})", re.IGNORECASE),
+)
+STOCK_RATE = re.compile(
+    rf"(?P<name>.+?)\s+(?:is\s+|at\s+|@\s*)?(?P<rate>₹\s*{MONEY_NUMBER}|{MONEY_NUMBER}\s*{RUPEES})"
+    rf"\s*(?:(?:per|प्रति|/|a|an)\s*)?(?P<unit>{STOCK_UNITS})?",
+    re.IGNORECASE,
+)
+STOCK_END = re.compile(
+    r"\s+(?:aay[aei]|aa gay[aei]|आया|आए|आई|आ गया|आ गई|arrived|add kar(?:o| do)|"
+    r"(?:ऐड|एड) कर(?:ो| दो)|जोड़ो|जोड़ दो|डालो)$", re.IGNORECASE,
+)
+STOCK_UNSAFE = re.compile(
+    rf"(?:^|\s)(?:{TOOK_AWAY}|{CASH}|on credit|on .{{1,50}}(?:'s|’s) tab|"
+    r"udhaar|udhar|उधार|paid|sold|from|no|not|except|don'?t|nahi|nahin|नहीं|मत)(?=\s|$)",
+    re.IGNORECASE,
+)
+
+
+def inventory_rate(phrase):
+    rate = parse_rate_command(phrase)
+    if rate is None:
+        match = STOCK_RATE.fullmatch(phrase)
+        if match and match["unit"] and plausible_name(match["name"]):
+            amount = parse_money_number(re.sub(RUPEES, "", match["rate"], flags=re.IGNORECASE).strip())
+            if amount and (amount * 100).denominator == 1:
+                rate = match["name"], int(amount * 100), PRICE_UNIT[STOCK_UNIT_ALIASES[match["unit"].casefold()]]
+    if rate:
+        name, paise, unit = rate
+        if unit and 0 < paise <= MAX_LINE_PAISE:
+            return new_line(name, unit_paise=paise, price_unit=unit)
+    return None
+
+
+def stock_line(phrase):
+    """A stock quantity, optionally followed by a separately marked selling rate."""
+    rate = STOCK_RATE.fullmatch(phrase)
+    if rate:
+        phrase = rate["name"]
+    for pattern in STOCK_QUANTITY:
+        match = pattern.fullmatch(phrase)
+        if not match or not plausible_name(match["name"]) or len(list(grocery_mentions(match["name"]))) > 1:
+            continue
+        words = match["qty"].casefold()
+        quantity = Fraction(1, 4) if words in PAAV_WORDS else parse_money_number(words)
+        unit = STOCK_UNIT_ALIASES[match["unit"].casefold()]
+        if quantity is None or not 0 < quantity <= 1000 or to_base_milli(quantity, unit) <= 0:
+            return None
+        name = match["name"]
+        if not rate:
+            return new_line(name, quantity, unit)
+        amount = parse_money_number(re.sub(RUPEES, "", rate["rate"], flags=re.IGNORECASE).strip())
+        rate_unit = STOCK_UNIT_ALIASES[rate["unit"].casefold()] if rate["unit"] else unit
+        if UNITS[unit][0] == UNITS[rate_unit][0] and amount and 0 < amount * 100 <= MAX_LINE_PAISE \
+                and (amount * 100).denominator == 1:
+            return new_line(name, quantity, unit, int(amount * 100), PRICE_UNIT[rate_unit])
+        return None
+    return None
+
+
+def parse_inventory(text):
+    """Parse all stock or rate clauses before accepting any of them."""
+    phrase = number_key(" ".join(unicodedata.normalize("NFKC", text).split())).strip(" .?!।")
+    prefix = STOCK_PREFIX.match(phrase)
+    suffix = STOCK_SUFFIX.search(phrase)
+    rates = RATE_BATCH.match(phrase)
+    stock = prefix or suffix
+    if not stock and UNCLEAR_STOCK_START.match(phrase):
+        raise UserError("I didn't catch the stock instruction. Say ‘stock received’ and repeat the items.")
+    if stock:
+        phrase = STOCK_END.sub("", phrase[prefix.end() if prefix else 0:suffix.start() if suffix else None])
+        phrase = re.sub(r"^(?:please\s+)?add\s+", "", phrase, flags=re.IGNORECASE)
+    elif rates:
+        phrase = phrase[rates.end():]
+    if STOCK_UNSAFE.search(phrase):
+        if stock or rates:
+            raise UserError("I heard conflicting instructions. Repeat just the stock or rate update.")
+        return None
+    if stock or rates:
+        phrase = re.sub(rf"\b(hundred|thousand) and (?=(?:{_WORDS})(?:\s|$))", r"\1 ", phrase,
+                        flags=re.IGNORECASE)
+    parts = [part.strip() for part in SEPARATOR.split(phrase) if part.strip()]
+    if stock:
+        # When conjunctions are lost, a second leading quantity and unit still starts a new line.
+        separated = []
+        for part in parts:
+            starts = [mark.start() for mark in STOCK_STARTS.finditer(part)]
+            boundaries = starts + [len(part)] if starts and starts[0] == 0 else [0, len(part)]
+            separated.extend(part[a:b].strip() for a, b in zip(boundaries, boundaries[1:]))
+        parts = separated
+        lines = [stock_line(part) for part in parts[:MAX_LINES]]
+    else:
+        if not rates and len(parts) < 2:
+            return None
+        lines = [inventory_rate(part) for part in parts[:MAX_LINES]]
+        if not rates and not all(lines):
+            if not any(lines) or not any(list(grocery_mentions(part)) for part, line in zip(parts, lines) if line is None):
+                return None
+    if not lines or len(parts) > MAX_LINES or any(line is None or not 0 < len(line["name"]) <= 60 for line in lines):
+        raise UserError("I couldn't read every item. Repeat the whole stock update with each quantity and unit, "
+                        "or each item's rate per unit.")
+    return lines
 
 
 LEADING_QUANTITY = re.compile(

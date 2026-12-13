@@ -2,7 +2,7 @@
 
 ## One-liner
 
-**DukaanVoice is a khata you talk to.** The shopkeeper says the sale in Hindi, Hinglish or English, the way they would across the counter. DukaanVoice makes the itemized bill, updates the customer's udhaar, and sends the bill on WhatsApp. They never put down the weighing scale.
+**DukaanVoice is a khata you talk to.** The shopkeeper says the sale in Hindi, Hinglish or English, the way they would across the counter. DukaanVoice makes the itemized bill, updates the customer's udhaar, and prepares the bill for WhatsApp. The shopkeeper can also record several stock items in one voice command.
 
 ---
 
@@ -58,10 +58,10 @@ Talking to an AI about money only works if the AI can't make up numbers. We buil
 4. **Every entry has proof and can be undone.** Each entry keeps the original voice clip. Undo marks an entry as removed and never deletes it, so history is never silently rewritten.
 5. **Common phrases skip the AI entirely.** Undo, share, yes/no and rate changes are matched by local rules, so they're instant and predictable.
 
-### 6. The moat: an Indian AI stack that runs locally (20 s)
+### 6. The models run locally (20 s)
 
 - **Speech-to-text:** SraVaani-1.0 (ARTPARK, IISc)
-- **Understanding:** BharatGen Param-1-7B (an Indian foundation model), running through Ollama
+- **Understanding:** Gemma 4 E4B, running through Ollama
 - **Voice replies:** Indic Parler-TTS (AI4Bharat), with the browser's voice as a fallback
 
 **All model inference runs on our own machine.** A shop's customer list and credit book never go to a foreign cloud API, and there's no per-call AI cost to pass on to a shopkeeper who earns a thin margin.
@@ -86,7 +86,7 @@ Pilot: **50–100 neighbourhood shops for 4–6 weeks.** Success means:
 
 ## 30-second elevator version
 
-> Crores of Indian shopkeepers keep udhaar in a notebook because khata apps need two free hands, and a busy counter never has them. DukaanVoice is a khata you talk to. Say "Ramesh 2 kilo chawal aur 1 dal le gaya" and it prices the items from your rate chart, totals the bill, updates Ramesh's account, and sends the bill on WhatsApp. The AI only listens. The server does all the maths, so totals are always exact, and every entry keeps your own voice recording as proof. It runs on Indian models (SraVaani, BharatGen Param-1, Indic Parler-TTS) entirely on local hardware, so a shop's data stays with the shop.
+> Crores of Indian shopkeepers keep udhaar in a notebook because khata apps need two free hands, and a busy counter never has them. DukaanVoice is a khata you talk to. Say "Ramesh 2 kilo chawal aur 1 dal le gaya" and it prices the items from your rate chart, totals the bill, updates Ramesh's account, and prepares his bill for WhatsApp. The server calculates the amount in exact paise, and the shopkeeper can replay the original command. SraVaani, Gemma 4 E4B, and Indic Parler-TTS run on local hardware.
 
 ---
 
@@ -94,12 +94,13 @@ Pilot: **50–100 neighbourhood shops for 4–6 weeks.** Success means:
 
 1. Open the ledger. It starts empty, and the interface is in Hindi.
 2. "Chawal ka rate 60 rupaye kilo". The rate is saved.
-3. "Ramesh 2 kilo chawal, 1 kilo dal aur 2 packet doodh le gaya". The app asks for the dal rate. Say "140". The bill is saved. **Pause on the itemized card.**
+3. "Ramesh 2 kilo chawal aur 1 kilo dal le gaya". The app asks for the dal rate. Say "140". The ₹260 bill is saved. **Pause on the itemized card.**
 4. "Ramesh ka kitna baaki hai?". The balance is spoken aloud.
 5. "Ramesh ne 100 diye". The balance goes down.
 6. "Pichli entry hatao". The payment is struck through and the balance is restored.
 7. Tap ▶ on the bill to play the original recording. **This is the dispute-proof moment.**
 8. "Ramesh ko bill bhejo". Give the number by voice, hear the digit-by-digit read-back, say "haan", and WhatsApp opens.
+9. "Stock received. Two kilos of rice and three packets of soap." Open **Rates** to show both quantities under **Stock received**.
 
 Backup: if the room is noisy or the model is slow, steps 2, 6 and 8 still work because local rules handle them without the model. Keep a pre-seeded ledger ready.
 
@@ -110,11 +111,11 @@ Backup: if the room is noisy or the model is slow, steps 2, 6 and 8 still work b
 **"What if speech recognition gets it wrong in a noisy shop?"**
 Four safety nets. The transcript is shown on screen. Any number the model returns that wasn't spoken is rejected. Every entry has its recording. Undo is one sentence. Shops that want stricter control can turn on read-back with a spoken "haan" before every save (`AUTO_SAVE=off`).
 
-**"Param-1-7B is a base model. Is it reliable?"**
-Not on its own, and we don't depend on it alone. In our tests it sometimes mixed up payments and credit. That's why the server checks every number against the transcript, common phrases go through local rules, and every entry can be replayed and undone. The model is one component, and the safeguards around it are what make the product trustworthy.
+**"How do you check Gemma's output?"**
+Common transactions go through local rules. When Gemma handles a command, the server checks quantities and monetary amounts against the transcript, and calculates the total in exact paise. The final run also tested garbled speech, missing amounts and units, and repeat requests. See the [final localhost verification](../README.md#final-localhost-verification).
 
 **"How is this different from existing khata apps?"**
-Those apps digitized the notebook but kept the typing. We removed the typing. On top of that: itemized bills from a spoken order, a rate chart that learns from use, voice-recorded proof for every entry, and Indian models running locally.
+DukaanVoice turns a spoken order into an itemized bill, learns the shop's rates, and keeps the original recording with each sale. The models run locally.
 
 **"Business model?"**
 Freemium for single shops, with a paid tier for multiple counters, staff accounts and reminders. Because inference is local, our cost per extra voice command is close to zero. Later, the ledger data can support credit scoring for small-business loans, but only with the shop's consent.

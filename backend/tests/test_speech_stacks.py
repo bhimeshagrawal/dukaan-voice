@@ -5,16 +5,30 @@ import unittest
 import wave
 from contextlib import nullcontext
 from email.message import Message
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from backend import app
 from backend.errors import UserError
 from backend.languages import REGISTRY, transcript_language
+from backend.speech_stacks import SpeechWorker
 from backend.speech_text import normalize_speech
 from backend.voice import Voice
 
 
 class SpeechTests(unittest.TestCase):
+    def test_next_request_restarts_a_worker_after_a_timeout(self):
+        worker = SpeechWorker("tts", "Indic Parler-TTS")
+        original, replacement = Mock(), Mock()
+        original.poll.return_value = replacement.poll.return_value = None
+        worker.process = original
+        with patch("backend.speech_stacks.subprocess.Popen", return_value=replacement) as launch, \
+                patch.object(worker, "_read", side_effect=[UserError("timed out"), {"ready": True}, {"audio": "fixture"}]):
+            with self.assertRaisesRegex(UserError, "timed out"):
+                worker.request(text="First reply", language="en")
+            self.assertEqual(worker.request(text="Next reply", language="en"), {"audio": "fixture"})
+        original.terminate.assert_called_once()
+        launch.assert_called_once()
+
     def test_uses_preference_to_distinguish_languages_with_the_same_script(self):
         self.assertEqual(transcript_language("रमेशचे पाच रुपये बाकी", "mr"), "mr")
         self.assertEqual(transcript_language("रमेशको कति बाँकी छ", "ne"), "ne")

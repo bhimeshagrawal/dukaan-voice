@@ -1,5 +1,6 @@
 import contextlib
 import difflib
+import hashlib
 import json
 import logging
 import os
@@ -79,6 +80,14 @@ def snapshot(conn, scope):
         "prices": [dict(row) for row in conn.execute(
             "SELECT name, unit, paise FROM prices WHERE scope=? ORDER BY lower(name)", (scope,),
         )],
+        "stock": [
+            {"name": row["name"], "unit": row["unit"],
+             "quantity": float(Fraction(row["quantity_milli"], 1000 * bills.UNITS[row["unit"]][1]))}
+            for row in conn.execute(
+                "SELECT name, unit, quantity_milli FROM stock_received WHERE scope=? ORDER BY lower(name), unit",
+                (scope,),
+            )
+        ],
         "draft": client_draft(get_draft(conn, scope)),
     }
     if data["draft"]:
@@ -96,6 +105,19 @@ def snapshot(conn, scope):
         entry["items"] = lines.get(entry["id"], [])
         entry["recordings"] = spoken.get(entry["id"], [])
     return data
+
+
+def voice_replay(conn, scope, request_id, payload_hash):
+    if request_id is None:
+        return None
+    saved = conn.execute(
+        "SELECT payload_hash, response FROM voice_requests WHERE scope=? AND id=?", (scope, request_id),
+    ).fetchone()
+    if saved is None:
+        return None
+    if saved["payload_hash"] != payload_hash:
+        raise auth.AuthError("invalidRequest", 409)
+    return {**snapshot(conn, scope), **saved["response"]}
 
 
 def client_line(line):
@@ -498,6 +520,50 @@ def save_rate(conn, scope, draft):
     return {"kind": "rate_saved", "item": draft["customer"], "paise": draft["paise"], "unit": draft["rate_unit"]}
 
 
+def inventory_draft(conn, scope, lines):
+    same_shop = catalog(conn, scope)
+    for row in conn.execute("SELECT DISTINCT item_key, name FROM stock_received WHERE scope=?", (scope,)):
+        same_shop.setdefault(row["item_key"], row)
+    rates = {}
+    prepared = []
+    for line in lines:
+        saved = bills.catalog_item(line["key"], same_shop)
+        if saved:
+            line = {**line, "key": saved["item_key"], "name": saved["name"]}
+        if line["unit_paise"] is not None:
+            rate = line["unit_paise"], line["price_unit"]
+            if rates.setdefault(line["key"], rate) != rate:
+                raise UserError(f"I heard different rates for {line['name']}. Repeat the update with one rate per item.")
+        same_shop.setdefault(line["key"], {"name": line["name"], "item_key": line["key"]})
+        prepared.append(line)
+    conn.execute(
+        "INSERT INTO drafts(scope, id, kind, customer, paise, items) VALUES (?, ?, 'inventory', '', 0, ?) "
+        "ON CONFLICT(scope) DO UPDATE SET id=excluded.id, items=excluded.items, correcting=0",
+        (scope, uuid.uuid4().hex, json.dumps(prepared, ensure_ascii=False)),
+    )
+    return {"kind": "readback"}
+
+
+def save_inventory(conn, scope, draft):
+    now = datetime.now(timezone.utc).isoformat()
+    for line in draft["items"]:
+        if line["quantity_milli"] is not None:
+            unit = "pc" if line["unit"] == "dozen" else bills.PRICE_UNIT[line["unit"]]
+            conn.execute("""
+                INSERT INTO stock_received(scope, item_key, name, unit, quantity_milli) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(scope, item_key, unit) DO UPDATE SET
+                    quantity_milli=stock_received.quantity_milli + excluded.quantity_milli, name=excluded.name
+            """, (scope, line["key"], line["name"], unit, line["quantity_milli"]))
+        if line["unit_paise"] is not None:
+            conn.execute("""
+                INSERT INTO prices VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(scope, item_key) DO UPDATE SET name=excluded.name, unit=excluded.unit,
+                    paise=excluded.paise, updated_at=excluded.updated_at
+            """, (scope, line["key"], line["name"], line["price_unit"], line["unit_paise"], now))
+    conn.execute("DELETE FROM drafts WHERE scope=?", (scope,))
+    return {"kind": "inventory_saved", "items": [client_line(line) for line in draft["items"]]}
+
+
 def save_entry(conn, scope, entry):
     conn.execute("INSERT INTO entries (id, scope, kind, customer, customer_key, paise, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", (
         entry["id"], scope, entry["kind"], entry["customer"], customer_key(entry["customer"]),
@@ -507,6 +573,18 @@ def save_entry(conn, scope, entry):
 
 
 def run_command(conn, scope, draft, intent, customer, paise):
+    if intent == "inventory" and (not draft or (draft["kind"] == "inventory" and draft["correcting"])):
+        return inventory_draft(conn, scope, paise)
+    if draft and draft["kind"] == "inventory":
+        if intent == "yes" and not draft["correcting"]:
+            return save_inventory(conn, scope, draft)
+        if intent == "cancel":
+            conn.execute("DELETE FROM drafts WHERE scope=?", (scope,))
+            return {"kind": "cancelled"}
+        if intent == "no":
+            conn.execute("UPDATE drafts SET correcting=1, id=? WHERE scope=?", (uuid.uuid4().hex, scope))
+            return {"kind": "correction"}
+        raise UserError("Confirm or cancel the pending stock update first.")
     if draft and draft["correcting"] and intent in {"credit", "payment", "bill"} and same_person(customer, draft["customer"]):
         # After "nahi", the whole entry said again for the same customer replaces the pending one and is
         # read back again. A near-identical name counts, so a misheard name (Dhimesh for Bhimesh) is fixed.
@@ -525,7 +603,7 @@ def run_command(conn, scope, draft, intent, customer, paise):
             return edit_bill(conn, scope, draft, intent, customer, paise)
         if draft.get("pricing") is not None:
             raise UserError(f"A bill is waiting for the rate of {draft['items'][draft['pricing']]['name']}. "
-                            "Say the rate, or say cancel.")
+                            "Give one rate at a time, or say cancel.")
         raise UserError("A bill is waiting for confirmation. Say yes (haan), change an item, or cancel.")
     if draft and draft["kind"] == "rate" and intent == "yes" and not draft["correcting"]:
         return save_rate(conn, scope, draft)
@@ -821,11 +899,19 @@ class Handler(BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= 2_200_000:  # 30 s of WAV plus the compressed clip
                 raise UserError("That recording is too large or empty.")
-            payload = json.loads(self.rfile.read(size))
+            body = self.rfile.read(size)
+            payload = json.loads(body)
             if not isinstance(payload, dict):
                 raise UserError("Invalid command.")
+            request_id = payload.get("requestId")
+            if request_id is not None and (not isinstance(request_id, str) or not recordings.ID.fullmatch(request_id)):
+                raise UserError("Invalid command.")
+            payload_hash = hashlib.sha256(body).hexdigest() if request_id is not None else None
             clip = recordings.audio_from_payload(payload)
             with database() as conn:
+                replay = voice_replay(conn, scope, request_id, payload_hash)
+                if replay is not None:
+                    return self.send_data(200, replay)
                 draft = get_draft(conn, scope)
                 names = [row["customer"] for row in conn.execute(
                     "SELECT DISTINCT customer FROM entries WHERE scope=? AND customer_key != ? LIMIT 30",
@@ -842,13 +928,24 @@ class Handler(BaseHTTPRequestHandler):
 
             with database() as conn:
                 conn.lock(scope)
-                if get_draft(conn, scope) != draft:
-                    raise UserError("Your pending entry changed. Review the current ledger and try again.")
-                result = apply_command(conn, scope, draft, intent, customer, paise)
-                recordings.record(conn, scope, uuid.uuid4().hex, *clip, transcript, draft, get_draft(conn, scope), result)
-                recordings.purge_expired(conn)
-                data = {**snapshot(conn, scope), "transcript": transcript, "language": language, "result": result}
+                data = voice_replay(conn, scope, request_id, payload_hash)
+                if data is None:
+                    if get_draft(conn, scope) != draft:
+                        raise UserError("Your pending entry changed. Review the current ledger and try again.")
+                    result = apply_command(conn, scope, draft, intent, customer, paise)
+                    recordings.record(conn, scope, uuid.uuid4().hex, *clip, transcript, draft, get_draft(conn, scope), result)
+                    recordings.purge_expired(conn)
+                    response = {"transcript": transcript, "language": language, "result": result}
+                    if request_id is not None:
+                        conn.execute("DELETE FROM voice_requests WHERE created_at < now() - interval '1 day'")
+                        conn.execute(
+                            "INSERT INTO voice_requests(scope, id, payload_hash, response) VALUES (?, ?, ?, ?::jsonb)",
+                            (scope, request_id, payload_hash, json.dumps(response, ensure_ascii=False)),
+                        )
+                    data = {**snapshot(conn, scope), **response}
             self.send_data(200, data)
+        except auth.AuthError as exc:
+            self.send_auth_error(exc)
         except UserError as exc:
             if clip[0] is not None and transcript:
                 # Keep what was said even when the command failed, for review later (REC-8).

@@ -122,7 +122,7 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(status, 201)
         second = self.session_cookie(cookie)
         self.assertEqual(self.request("/api/ledger", cookie=second)[1], {
-            "entries": [], "balances": [], "prices": [], "draft": None,
+            "entries": [], "balances": [], "prices": [], "stock": [], "draft": None,
         })
         self.assertEqual(self.request(clip_path, cookie=second)[0], 404)
         self.assertEqual(self.request(remove_path, {}, second)[0], 400)

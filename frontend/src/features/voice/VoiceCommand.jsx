@@ -17,11 +17,11 @@ function BillTable({ draft }) {
           <tr key={`${line.name}-${index}`} className={draft.pricing === index ? "asking" : undefined}>
             <th scope="row">{lineName(t, language, line.name)}</th>
             <td>{lineDetail(t, language, line)}</td>
-            <td>{line.paise == null ? t("rateQuestion") : money(language, line.paise)}</td>
+            {draft.kind !== "inventory" && <td>{line.paise == null ? t("rateQuestion") : money(language, line.paise)}</td>}
           </tr>
         ))}
       </tbody>
-      <tfoot><tr><th scope="row" colSpan="2">{t("total")}</th><td>{money(language, draft.paise)}</td></tr></tfoot>
+      {draft.kind !== "inventory" && <tfoot><tr><th scope="row" colSpan="2">{t("total")}</th><td>{money(language, draft.paise)}</td></tr></tfoot>}
     </table>
   );
 }
@@ -48,7 +48,8 @@ function CommandResponse({ result, error = false, draft = null, playingId = null
       <div className="response-text" role={error ? "alert" : "status"}>
         <strong>{message}</strong>
         {removedBalance != null && <span>{t("entryBalance", { balance: balanceText(t, language, removedBalance) })}</span>}
-        {!error && result?.kind === "draft" && draft?.items ? <BillTable draft={draft} /> : null}
+        {!error && result?.kind === "draft" && draft?.items && <BillTable draft={draft} />}
+        {result?.kind === "inventory_saved" && <BillTable draft={{ kind: "inventory", items: result.values.items }} />}
         {result?.transcript ? <span>{t("heard", { transcript: result.transcript })}</span> : null}
       </div>
       {latest && <div className="entry-actions">

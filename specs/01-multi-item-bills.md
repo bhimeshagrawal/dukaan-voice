@@ -137,9 +137,9 @@ New model intents: `bill` and `cash_sale` (no draft), and during a draft `edit_i
 
 ## API changes
 
-- `GET /api/ledger` adds `prices: [{name, unit, paise}]`, and each entry adds `items: [...]` (empty for single-amount entries).
+- `GET /api/ledger` adds `prices: [{name, unit, paise}]` and `stock: [{name, unit, quantity}]`. Each entry adds `items: [...]` (empty for single-amount entries).
 - `draft` adds `items` and `pricing`. When `pricing` is set, `pricingItem` names the line being asked about.
-- `POST /api/command` result kinds add `pricing` (asking for a price).
+- `POST /api/command` result kinds add `pricing` (asking for a price) and `inventory_saved` (recording a stock intake or batch rate update for the shop).
 
 ## Edge cases
 
@@ -150,7 +150,8 @@ New model intents: `bill` and `cash_sale` (no draft), and during a draft `edit_i
 | Price spoken for a different unit than stored ("dal 70 aadha kilo") | Stored as ₹140/kg after conversion (server), shown on the read-back. |
 | Fraction produces sub-paisa (250 g × ₹33/kg = ₹8.25) | Exact. 1/3 cases round half-up per line (BILL-7). |
 | Order with a payment ("… le gaya aur 200 de gaya") | Refused as two actions in one sentence (P3). |
-| Part cash, part credit ("300 ka saamaan, 100 cash diya") | Refused for the finale: "Record the bill, then the payment." |
+| Itemized credit bill with a spoken part payment | Save the bill and its payment together, after collecting any missing rates. |
+| Stock intake includes an incomplete item | Ask for the complete update again and save neither quantities nor rates from that batch. |
 | "Walk-in" spoken as a real customer name | Refused as reserved; ask for the customer's name. |
 | More than 20 lines | Refused: "Please split the order into two bills." |
 
@@ -177,14 +178,16 @@ New model intents: `bill` and `cash_sale` (no draft), and during a draft `edit_i
 
 ## Implementation notes
 
-- Code: [bills.py](../bills.py) (units, local parsing, pricing, totals) and the bill paths in [app.py](../app.py).
-- Tests: [tests/test_bills.py](../tests/test_bills.py). Each test name carries its requirement ID.
+- Code is in [bills.py](../backend/bills.py) and [app.py](../backend/app.py).
+- Billing and stock tests are in [test_bills.py](../backend/tests/test_bills.py) and [test_inventory.py](../backend/tests/test_inventory.py).
 - **BILL-12** is built: "chawal ka rate 65 rupaye kilo", "चावल का भाव 60 रुपये किलो है" and "sabun chalis rupaye packet hai" create a rate draft that needs a spoken yes. It can be corrected ("70") or cancelled, and creates no ledger entry.
 - **Hindi number words** (gyarah … nabbe, ग्यारह … नब्बे, "dedh sau", "do hazaar") work in rates, rate answers and the spoken-number check. "दू" is read as 2, a common Whisper spelling of "दो".
 - **Common Hindi item names** (चावल, दाल, दूध, साबुन and about 60 more, in `bills.COMMON_ITEMS`) map to their Latin rate-chart names locally. This avoids a model call and prevents duplicate rates like "चावल" next to "Chawal". Other new names are spelled by a small model call. If that fails, they're kept as heard.
 - **Live model check (12 Dec 2026):** Devanagari, Hinglish with "ne … liya hai", English, and Awadhi orders all resolved to the right items. Edits like "chawal ko teen kilo kar do" and "dal wali line hata do bhai" worked too.
 - **Live voice check (12 Dec 2026, macOS text-to-speech through Whisper):** a new item is asked for its rate once, then reused. "पैंतीस रुपये" priced an item at ₹35. A Hindi order reused the "Chawal" rate. **Known issue:** Whisper heard the synthetic voice's "साठ" (60) as "7" every time. The read-back showed ₹7/kg, so a shopkeeper would say "nahi". Check this with a real voice before the demo.
 - **Rate limits:** Groq's free tier allows about 8,000 tokens a minute. Model calls now use low reasoning effort and at most 700 output tokens. Short rate-limit waits (≤ 8 s) and schema-validation failures are retried once.
+
+The Groq and Whisper notes above describe the earlier build. The [13 December localhost verification](../README.md#final-localhost-verification) used SraVaani and Gemma 4 E4B. It confirmed a two-item bill with missing rates and a part payment, plus shop-level stock intake and batch rate updates.
 
 ## Decisions
 

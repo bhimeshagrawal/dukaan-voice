@@ -40,6 +40,12 @@ CREATE TABLE IF NOT EXISTS prices (
     paise BIGINT NOT NULL CHECK (paise > 0), updated_at TEXT NOT NULL,
     PRIMARY KEY (scope, item_key)
 );
+CREATE TABLE IF NOT EXISTS stock_received (
+    scope TEXT NOT NULL, item_key TEXT NOT NULL, name TEXT NOT NULL,
+    unit TEXT NOT NULL CHECK (unit IN ('kg','l','pc')),
+    quantity_milli BIGINT NOT NULL CHECK (quantity_milli > 0),
+    PRIMARY KEY (scope, item_key, unit)
+);
 CREATE TABLE IF NOT EXISTS entry_items (
     entry_id TEXT NOT NULL REFERENCES entries(id), position INTEGER NOT NULL,
     name TEXT NOT NULL, quantity_milli BIGINT, unit TEXT,
@@ -51,6 +57,12 @@ CREATE TABLE IF NOT EXISTS commands (
     audio BYTEA, mime TEXT, transcript TEXT, outcome TEXT NOT NULL, error TEXT, entry_id TEXT
 );
 CREATE INDEX IF NOT EXISTS commands_scope_entry ON commands(scope, entry_id);
+CREATE TABLE IF NOT EXISTS voice_requests (
+    scope TEXT NOT NULL, id TEXT NOT NULL, payload_hash TEXT NOT NULL,
+    response JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (scope, id)
+);
+CREATE INDEX IF NOT EXISTS voice_requests_created_at ON voice_requests(created_at);
 """
 
 # Columns added after the first release, created on start for existing databases (P7).
