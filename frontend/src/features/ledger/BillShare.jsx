@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { useLanguage } from "../../i18n/LanguageProvider.jsx";
-import { billMessage } from "./format.js";
+import { billMessage, customerName } from "./format.js";
 import { requestLedger } from "./ledgerApi.js";
 
 export default function BillShare({ entry }) {
@@ -65,7 +65,7 @@ function WhatsAppAction({ entry }) {
         <form noValidate onSubmit={submit}>
           <h3 id={`${id}-title`}>{t("shareOnWhatsApp")}</h3>
           <label htmlFor={`${id}-phone`}>
-            {remember ? t("whatsAppCustomerNumber", { customer: entry.customer }) : t("whatsAppNumber")}
+            {remember ? t("whatsAppCustomerNumber", { customer: customerName(t, language, entry.customer) }) : t("whatsAppNumber")}
           </label>
           <input id={`${id}-phone`} name="phone" type="tel" autoComplete="off" maxLength={40}
             aria-describedby={`${id}-hint ${id}-storage`}

@@ -8,15 +8,33 @@ DukaanVoice is a voice-operated customer credit ledger. Use the microphone to re
 2. Set `HF_TOKEN` in your local `.env` using a token with read access to both models. The defaults for the other settings are in [.env.example](.env.example).
 3. Run `docker compose up --build` and open <http://localhost:8080> once the speech models have loaded. Select **Open ledger** or go directly to <http://localhost:8080/ledger>. The first launch downloads both checkpoints and the Ollama command model.
 
-Tap the microphone, allow access, and speak a command. Tap again to finish recording and hear the reply. Tap the microphone again for the next command. Microphone access requires localhost or HTTPS.
+Tap the microphone, allow access, and speak a command. Tap again to finish recording and hear the reply. Tap the microphone again for the next command. Microphone access requires localhost or HTTPS. Use **Enter manually** to record a credit sale or payment when you cannot use the microphone.
 
-SraVaani-1.0 handles speech recognition, and Ollama runs [BharatGen Param-1-7B](https://huggingface.co/bharatgenai/Param-1-7B) to interpret ledger commands. The default `OLLAMA_MODEL` points to a [community Q4_K_M GGUF conversion](https://huggingface.co/arunmcops/Param-1-7B-GGUF). The browser uses an installed voice for spoken replies when it has one in the reply language. Indic Parler-TTS generates the reply when browser speech is unavailable. Replies support Hindi and English. The transcript’s script determines the reply language. Model inference runs locally, and Docker volumes persist both the model cache and the ledger.
+SraVaani-1.0 handles speech recognition in most languages. To speak Maithili or Sindhi, choose that language in the app and accept the additional [IndicConformer model access terms](https://huggingface.co/ai4bharat/indic-conformer-600m-multilingual) with the same account. The separate recognizer loads on first use; access or download failures do not prevent the rest of the app from starting.
+
+Ollama interprets ledger commands. The default `OLLAMA_MODEL` is a [Q4_K_M conversion of BharatGen Param-1-7B](https://huggingface.co/arunmcops/Param-1-7B-GGUF), whose model card lists all 16 languages. The transcript’s script and the selected language determine the reply language. The browser uses an installed local voice when available; otherwise Indic Parler-TTS speaks the reply. The Parler model card describes Punjabi synthesis as unofficial, so prefer a local Punjabi voice where available. Model inference runs locally, and Docker volumes persist both the model cache and the ledger.
 
 Param-1-7B is a pretrained base model. In live parser tests it classified a payment and a balance question as new credit. Use a test ledger when evaluating it.
 
+## Develop with automatic updates
+
+Run `docker compose up --watch` when starting the stack for development. If the stack is already running, use `docker compose watch dukaanvoice` in another terminal. Compose rebuilds and replaces the app container when frontend source, backend source, or the Dockerfile changes. Once the app finishes starting, refresh <http://localhost:8080> in your browser.
+
+For instant browser updates while editing the frontend, keep the Docker stack running and start the Vite dev server with `npm --prefix frontend ci` followed by `npm --prefix frontend run dev`. Open <http://localhost:5173>. Vite reloads frontend changes and forwards API requests to the Docker backend. If you publish the backend on a different port, pass the same `PORT` to the Vite command.
+
+## Test on your phone with ngrok
+
+1. Copy your [ngrok authtoken](https://dashboard.ngrok.com/get-started/your-authtoken) into `NGROK_AUTHTOKEN` in your local `.env`.
+2. Run `docker compose up ngrok` and look for the `https://` URL in its logs.
+3. Open that URL on your phone, choose **Open ledger**, and allow microphone access when prompted.
+
+The ngrok URL is reachable over the internet. Press Ctrl+C to stop the tunnel when you finish.
+
 ## Shopkeeper accounts and interface language
 
-Open the ledger to create an account with a username and password. Choose English, हिन्दी, தமிழ், or తెలుగు during signup, or change the language from the header after signing in. The account's language applies to the home page and ledger and follows the shopkeeper across browsers and devices. Before signing in, the app uses the last language chosen in that browser, the browser's preferred supported language, or English. Voice commands and spoken replies support Hindi and English.
+Open the ledger to create an account with a username and password. Choose a language during signup, or change it from the header after signing in. The account's language applies to the home page and ledger and follows the shopkeeper across browsers and devices. Before signing in, the app uses the last language chosen in that browser, the browser's preferred supported language, or English.
+
+The interface supports English, Hindi, Assamese, Bengali, Gujarati, Kannada, Maithili, Malayalam, Marathi, Nepali, Odia, Punjabi, Sanskrit, Sindhi, Tamil, and Telugu. Language changes affect display and speech routing, not stored amounts, original transcripts, or customer keys.
 
 If you used the ledger before accounts were added, create your account in the same browser and on the same site address to bring over your existing entries, prices, drafts, and recordings. Other accounts start with their own ledger.
 
@@ -76,8 +94,8 @@ The browser's compressed recording is stored (Opus/WebM in Chrome, about 2 KB a 
 
 ## Saving and undo
 
-Entries save **as soon as they're understood**: there's no "haan" for each one. The app says "बही में दर्ज हो गया" and shows the entry with **▶ Play recording**, so the shopkeeper can hear exactly what they said.
+With auto-save enabled, entries save as soon as the command can be understood with the required details, whether parsed by the local rules or the model. There is no routine confirmation. Saved voice entries show a recording you can replay.
 
-- **Wrong entry?** Say "pichli entry hatao" (or "nahi, ye galat hai" within 10 minutes), or tap **Remove** on it. It stays in the list, struck through, and stops counting in every balance.
+- **Wrong entry?** Tap **Delete** on the save result, say "pichli entry hatao" (or "nahi, ye galat hai" within 10 minutes), or tap **Remove** in the history. It stays in the list, struck through, and stops counting in every balance.
 - **Unknown rate:** a bill still asks "Sabun: what is the rate?" once, then saves.
-- `AUTO_SAVE=off` brings back the read-back and spoken yes before every entry.
+- `AUTO_SAVE=off` shows a draft before saving. Say "haan" or tap **Save entry** after checking it.

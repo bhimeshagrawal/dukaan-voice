@@ -85,6 +85,7 @@
 
 .landing-preview {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   margin: 0;
   padding: clamp(20px, 3vw, 36px);
@@ -100,18 +101,27 @@
   display: grid;
   min-height: 126px;
   place-items: center;
-  background: radial-gradient(ellipse at center, #38755d 0, transparent 66%);
+  background: radial-gradient(ellipse at center, #7656a4 0, transparent 66%);
 }
 .landing-waveform { display: flex; align-items: center; gap: 5px; color: var(--accent); }
 .landing-waveform span { width: 4px; border-radius: 8px; background: currentColor; }
 .landing-preview blockquote {
   margin: 0;
   padding: 0 0 16px;
-  border-bottom: 1px solid #78a48f;
+  border-bottom: 1px solid #ac97cb;
   font: clamp(1.25rem, 2.25vw, 1.8rem)/1.25 var(--display);
   text-wrap: balance;
 }
-.landing-preview-result { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; }
+.landing-preview-result { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.landing-preview-result > strong:only-child { grid-column: 1 / -1; }
+.landing-preview .landing-button {
+  justify-self: start;
+  max-width: 100%;
+  border: 0;
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
 .landing-preview-check { display: grid; place-items: center; color: var(--accent); }
 .landing-preview-customer { display: block; color: var(--on-dark-muted); font-size: .875rem; }
 .landing-preview-amount { color: var(--accent); font: 500 clamp(1.375rem, 2.7vw, 2rem)/1.2 var(--display); }
@@ -145,10 +155,13 @@
 }
 
 @media (max-width: 650px) {
+  .landing-header { min-height: 64px; padding-block: 8px; }
+  .landing-header .landing-nav, .landing-header-actions > .landing-button { display: none; }
   .landing-hero { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-block: 36px; }
   .landing h1 { font-size: clamp(2.55rem, 11vw, 4rem); }
   .landing-lede { margin-top: 14px; }
   .landing-actions { margin-top: 18px; }
+  .landing-actions .landing-button { max-width: 100%; white-space: normal; text-align: center; }
   .landing-preview { gap: 12px; }
   .landing-preview-wave { min-height: 58px; }
   .landing-preview blockquote { padding-bottom: 12px; }
@@ -177,5 +190,4 @@
     white-space: normal;
     text-align: center;
   }
-  .landing-header .landing-nav { margin-block: 4px; }
 }

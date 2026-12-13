@@ -1,44 +1,52 @@
-const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 0 });
-const number = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 });
+import { localizedCustomerName, localizedItemName } from "../../i18n/ledgerNames.js";
+import languages from "../../i18n/languages.json";
+
 const formatters = new Map();
 
 function getFormatters(language) {
   if (!formatters.has(language)) {
-    const locale = `${language}-IN`;
+    const { locale, script } = languages[language] ?? languages.en;
+    const locales = script === "DEVANAGARI" ? [locale, "hi-IN", "en-IN"] : [locale, "en-IN"];
     formatters.set(language, {
-      time: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }),
-      plural: new Intl.PluralRules(locale),
+      time: new Intl.DateTimeFormat(locales, { dateStyle: "long", timeStyle: "short", hourCycle: "h23" }),
+      currency: new Intl.NumberFormat(locales, { style: "currency", currency: "INR", trailingZeroDisplay: "stripIfInteger" }),
+      number: new Intl.NumberFormat(locales, { maximumFractionDigits: 3 }),
+      plural: new Intl.PluralRules(locales),
     });
   }
   return formatters.get(language);
 }
 
-export function money(paise) {
-  return currency.format(paise / 100);
+export function money(language, paise) {
+  return getFormatters(language).currency.format(paise / 100);
+}
+
+export function formatNumber(language, value) {
+  return getFormatters(language).number.format(value);
 }
 
 // Positive = customer owes the shop, negative = customer paid in advance, zero = settled.
-export function balanceText(t, paise) {
+export function balanceText(t, language, paise) {
   if (paise === 0) return t("settled");
-  return t(paise > 0 ? "due" : "advance", { amount: money(Math.abs(paise)) });
+  return t(paise > 0 ? "due" : "advance", { amount: money(language, Math.abs(paise)) });
 }
 
-export function rateText(t, paise, unit) {
-  return `${money(paise)}/${t(unit)}`;
+export function rateText(t, language, paise, unit) {
+  return `${money(language, paise)}/${t(unit)}`;
 }
 
-export function lineDetail(t, line) {
-  const quantity = line.quantity == null ? "" : `${number.format(line.quantity)} ${t(line.unit)}`;
-  const rate = line.unitPaise == null ? "" : rateText(t, line.unitPaise, line.priceUnit);
+export function lineDetail(t, language, line) {
+  const quantity = line.quantity == null ? "" : `${formatNumber(language, line.quantity)} ${t(line.unit)}`;
+  const rate = line.unitPaise == null ? "" : rateText(t, language, line.unitPaise, line.priceUnit);
   return [quantity, rate].filter(Boolean).join(" × ");
 }
 
-export function lineName(t, name) {
-  return name === "Round-off" ? t("roundOff") : name;
+export function lineName(t, language, name) {
+  return name === "Round-off" ? t("roundOff") : localizedItemName(language, name);
 }
 
-export function customerName(t, name) {
-  return name === "Walk-in" ? t("walkIn") : name;
+export function customerName(t, language, name) {
+  return name === "Walk-in" ? t("walkIn") : localizedCustomerName(language, name);
 }
 
 export function kindLabel(t, kind) {
@@ -51,21 +59,22 @@ export function formatEntryTime(language, timestamp) {
 
 export function billMessage(t, language, entry, namedCustomer) {
   const items = (entry.items ?? []).map((line) => {
-    const description = [lineName(t, line.name), lineDetail(t, line)].filter(Boolean).join(" · ");
-    return `• ${description}: ${money(line.paise)}`;
+    const description = [lineName(t, language, line.name), lineDetail(t, language, line)].filter(Boolean).join(" · ");
+    return `• ${description}: ${money(language, line.paise)}`;
   });
   return [
     t("whatsAppBillTitle"),
-    ...(namedCustomer ? [t("whatsAppBillCustomer", { customer: entry.customer })] : []),
+    ...(namedCustomer ? [t("whatsAppBillCustomer", { customer: customerName(t, language, entry.customer) })] : []),
     `${formatEntryTime(language, entry.created_at)} · ${kindLabel(t, entry.kind)}`,
     ...(items.length ? ["", ...items] : []),
     "",
-    `${t("total")}: ${money(entry.paise)}`,
+    `${t("total")}: ${money(language, entry.paise)}`,
   ].join("\n");
 }
 
 export function itemCount(t, language, count) {
-  return t(`itemCount_${getFormatters(language).plural.select(count)}`, { count });
+  const singular = getFormatters(language).plural.select(count) === "one";
+  return t(singular ? "itemCount_one" : "itemCount_other", { count: formatNumber(language, count) });
 }
 
 // "919876543210" -> "+91 98765 43210" so a number can be checked at a glance.
@@ -76,15 +85,15 @@ export function formatPhone(phone) {
   return `+${digits}`;
 }
 
-export function commandMessage(t, { messageKey, values = {} }) {
+export function commandMessage(t, language, { messageKey, values = {} }) {
   const { customer, item, paise, unit, entryKind, balance, phone } = values;
   return t(messageKey, {
-    customer: customerName(t, customer),
-    item,
-    amount: paise == null ? undefined : money(paise),
-    rate: unit == null ? undefined : rateText(t, paise, unit),
+    customer: customerName(t, language, customer),
+    item: lineName(t, language, item),
+    amount: paise == null ? undefined : money(language, paise),
+    rate: paise == null || unit == null ? undefined : rateText(t, language, paise, unit),
     kind: entryKind == null ? undefined : kindLabel(t, entryKind),
-    balance: balance == null ? undefined : balanceText(t, balance),
+    balance: balance == null ? undefined : balanceText(t, language, balance),
     phone: phone == null ? undefined : formatPhone(phone),
   });
 }

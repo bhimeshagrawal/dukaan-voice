@@ -1,6 +1,14 @@
 services:
   dukaanvoice:
     build: .
+    develop:
+      watch:
+        - action: rebuild
+          path: frontend
+        - action: rebuild
+          path: backend
+        - action: rebuild
+          path: Dockerfile
     mem_limit: 8g
     ports:
       - "127.0.0.1:${PORT:-8080}:8080"
@@ -22,6 +30,15 @@ services:
         condition: service_healthy
       ollama-model:
         condition: service_completed_successfully
+
+  ngrok:
+    image: ngrok/ngrok:latest
+    profiles: [mobile]
+    command: ["http", "http://dukaanvoice:8080", "--log=stdout"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+    depends_on:
+      - dukaanvoice
 
   # The ledger database. No ports are published: only services on this compose network can reach it.
   postgres:

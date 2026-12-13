@@ -14,6 +14,23 @@ PASSWORD = "a long shop password"
 LEGACY = "a" * 32
 
 
+class CredentialTests(unittest.TestCase):
+    def test_signup_keeps_password_bounds_and_signin_can_check_older_passwords(self):
+        for password in ("a", "अ" * 129):
+            with self.subTest(length=len(password)):
+                payload = {"username": "Ramesh", "password": password}
+                with self.assertRaisesRegex(auth.AuthError, "invalidPassword"):
+                    auth.credentials(payload, signup=True)
+                self.assertEqual(auth.credentials(payload, signup=False), ("Ramesh", password.encode("utf-8")))
+
+    def test_empty_passwords_are_rejected(self):
+        for signup, error, status in ((True, "invalidPassword", 400), (False, "invalidCredentials", 401)):
+            with self.subTest(signup=signup):
+                with self.assertRaisesRegex(auth.AuthError, error) as failure:
+                    auth.credentials({"username": "Ramesh", "password": ""}, signup)
+                self.assertEqual(failure.exception.status, status)
+
+
 class AccountTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(ledger_schema())
@@ -88,7 +105,8 @@ class AccountTests(unittest.TestCase):
         remove_path = f"/api/entries/{entry_id}/remove"
         clip_path = f"/api/recordings/{clip_id}"
         for path, payload in (("/api/ledger", None), (clip_path, None), ("/api/command", {}),
-                              ("/api/speech", {}), (remove_path, {}), ("/api/auth/language", {"language": "te"})):
+                              ("/api/speech", {}), (remove_path, {}), ("/api/entries/manual", {}),
+                              ("/api/draft/decision", {}), ("/api/auth/language", {"language": "te"})):
             with self.subTest(path=path):
                 self.assertEqual(self.request(path, payload, headers={"X-Ledger-Id": LEGACY})[0], 401)
         self.assertEqual(self.request("/api/auth/signup", {}, headers={"Content-Type": "text/plain"})[0], 415)
@@ -111,6 +129,20 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(self.request(remove_path, {}, second)[0], 400)
         self.assertEqual(self.request("/api/ledger", cookie=second, headers={"X-Account-Id": body["account"]["id"]})[0], 401)
         self.assertEqual(self.request(remove_path, {}, first)[0], 200)
+
+    def test_existing_four_language_constraint_is_upgraded_without_losing_sessions(self):
+        _, body, cookie = self.signup("existing-shop")
+        token = self.session_cookie(cookie)
+        with app.database() as conn:
+            conn.execute("ALTER TABLE accounts DROP CONSTRAINT accounts_language_v2_check")
+            conn.execute("ALTER TABLE accounts ADD CHECK (language IN ('en','hi','ta','te'))")
+        app.initialize()
+        app.initialize()
+        for language in auth.LANGUAGES:
+            with self.subTest(language=language):
+                status, result, _ = self.request("/api/auth/language", {"language": language}, token)
+                self.assertEqual((status, result["account"]["id"], result["account"]["language"]),
+                                 (200, body["account"]["id"], language))
 
     def test_bill_sharing_remembers_numbers_only_for_the_owning_shops_customer(self):
         _, shop, cookie = self.signup("first-shop")

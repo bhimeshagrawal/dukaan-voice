@@ -1,27 +1,27 @@
 import { useLayoutEffect, useRef } from "react";
 import { useLanguage, VoiceExample } from "../../i18n/LanguageProvider.jsx";
 import BillShare from "../ledger/BillShare.jsx";
-import { commandMessage, lineDetail, lineName, money } from "../ledger/format.js";
-import { connectLedger, playRecording, toggleConversation } from "../ledger/ledgerStore.js";
+import { balanceText, commandMessage, customerName, lineDetail, lineName, money } from "../ledger/format.js";
+import { connectLedger, playRecording, submitTypedAction, toggleConversation } from "../ledger/ledgerStore.js";
 import Microphone from "./Microphone.jsx";
 
-const activePhases = new Set(["loading", "opening", "recording", "preparing", "processing", "generatingReply", "speaking"]);
+const activePhases = new Set(["loading", "opening", "recording", "preparing", "processing", "generatingReply", "speaking", "savingEntry"]);
 
 // Itemized read-back (BILL-14). The line asking for a rate is highlighted.
 function BillTable({ draft }) {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   return (
     <table className="bill">
       <tbody>
         {draft.items.map((line, index) => (
           <tr key={`${line.name}-${index}`} className={draft.pricing === index ? "asking" : undefined}>
-            <th scope="row">{lineName(t, line.name)}</th>
-            <td>{lineDetail(t, line)}</td>
-            <td>{line.paise == null ? t("rateQuestion") : money(line.paise)}</td>
+            <th scope="row">{lineName(t, language, line.name)}</th>
+            <td>{lineDetail(t, language, line)}</td>
+            <td>{line.paise == null ? t("rateQuestion") : money(language, line.paise)}</td>
           </tr>
         ))}
       </tbody>
-      <tfoot><tr><th scope="row" colSpan="2">{t("total")}</th><td>{money(draft.paise)}</td></tr></tfoot>
+      <tfoot><tr><th scope="row" colSpan="2">{t("total")}</th><td>{money(language, draft.paise)}</td></tr></tfoot>
     </table>
   );
 }
@@ -36,39 +36,94 @@ export function PlayButton({ id, playingId, label = "hearRecording" }) {
   );
 }
 
-function CommandResponse({ result, error = false, draft = null, playingId = null, savedEntry }) {
+function CommandResponse({ result, error = false, draft = null, playingId = null }) {
   const { language, t } = useLanguage();
   // On the read-back, replay the latest thing said for this entry before confirming (REC-7).
   const latest = error ? null : result?.kind === "draft" ? draft?.recordings?.at(-1) : result?.recordingId;
   const showEnglishError = language === "en" && ["commandFailed", "removeFailed"].includes(result?.messageKey);
-  const message = result && ((showEnglishError && result.detail) || commandMessage(t, result));
+  const message = result && ((showEnglishError && result.detail) || commandMessage(t, language, result));
+  const removedBalance = result?.kind === "removed" ? result.values.balance : null;
   return (
-    <div className="response" data-kind={result?.kind} hidden={!result}>
-      <strong role={error ? "alert" : "status"}>{message}</strong>
-      {!error && result?.kind === "draft" && draft?.items ? <BillTable draft={draft} /> : null}
-      {result?.transcript ? <span>{t("heard", { transcript: result.transcript })}</span> : null}
-      <div className="entry-actions" hidden={!latest && !savedEntry}>
-        {latest ? <PlayButton id={latest} playingId={playingId} /> : null}
-        <BillShare entry={savedEntry} />
+    <div className="response" data-kind={result?.kind ?? (error ? "error" : undefined)} hidden={!result}>
+      <div className="response-text" role={error ? "alert" : "status"}>
+        <strong>{message}</strong>
+        {removedBalance != null && <span>{t("entryBalance", { balance: balanceText(t, language, removedBalance) })}</span>}
+        {!error && result?.kind === "draft" && draft?.items ? <BillTable draft={draft} /> : null}
+        {result?.transcript ? <span>{t("heard", { transcript: result.transcript })}</span> : null}
       </div>
-      {savedEntry && savedEntry.kind !== "payment" && !savedEntry.removed_at ? (
-        <small className="share-hint">{t("voiceShareHint", { customer: savedEntry.customer })}</small>
-      ) : null}
+      {latest && <div className="entry-actions">
+        <PlayButton id={latest} playingId={playingId} />
+      </div>}
     </div>
   );
 }
 
-export default function VoiceCommand({ state, visible, busy }) {
+function ManualEntry({ busy, balances }) {
+  const { language, t } = useLanguage();
+  const previous = useRef(null);
+  async function save(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = Object.fromEntries(new FormData(form));
+    const key = JSON.stringify(fields);
+    if (previous.current?.key !== key) {
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      const id = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      previous.current = { key, id };
+    }
+    if (await submitTypedAction("/api/entries/manual", { ...fields, id: previous.current.id })) {
+      previous.current = null;
+      form.reset();
+      const disclosure = form.closest("details");
+      disclosure.querySelector("summary").focus();
+      disclosure.open = false;
+    }
+  }
+  return (
+    <details className="manual-entry">
+      <summary>{t("enterManually")}</summary>
+      <form onSubmit={save}>
+        <fieldset disabled={busy}>
+          <label className="field-stack">{t("entryType")}
+            <select name="kind" defaultValue="credit">
+              <option value="credit">{t("credit")}</option>
+              <option value="payment">{t("payment")}</option>
+            </select>
+          </label>
+          <label className="field-stack">{t("customerName")}
+            <input name="customer" list="ledger-customers" required maxLength={64} />
+            <datalist id="ledger-customers">
+              {balances.map(({ customer, latest }) => (
+                <option key={latest} value={customer} label={customerName(t, language, customer)} />
+              ))}
+            </datalist>
+          </label>
+          <label className="field-stack">{t("amountRupees")}
+            <input name="amount" type="number" inputMode="decimal" min="0.01" max="100000000" step="0.01" required />
+          </label>
+          <button type="submit" className="action">{t("saveEntry")}</button>
+        </fieldset>
+      </form>
+    </details>
+  );
+}
+
+export default function VoiceCommand({ heading, state, visible, busy }) {
   const { language, t } = useLanguage();
   const { phase, draft, conversationActive, speakerWarning, response, commandError } = state;
-  const savedEntry = response?.kind === "saved" ? state.entries.find((entry) => entry.id === response.values.id) : null;
+  const inlineResponse = response?.kind === "saved" ? null : response;
+  const savedBill = response?.kind === "saved" ? state.entries.find(({ id, kind, removed_at }) =>
+    id === response.values.id && !removed_at && ["credit", "cash_sale"].includes(kind)) : null;
   const offline = phase === "offline";
   const panel = useRef(null);
   const restoreFocus = useRef(false);
-  const instruction = activePhases.has(phase) ? t(phase) : speakerWarning ? t("speakerWarning") :
-    draft?.pricingItem ? t("sayRate", { item: draft.pricingItem }) :
+  const showSpeakerWarning = speakerWarning && response?.kind !== "saved";
+  const instruction = activePhases.has(phase) ? t(phase) : showSpeakerWarning ? t("speakerWarning") :
+    draft?.pricingItem ? t("sayRate", { item: lineName(t, language, draft.pricingItem) }) :
       t(draft ? "replyToDraft" : "sayCommand");
-  const showExample = (language === "hi" || language === "en") && phase === "idle" && !draft && !speakerWarning && !response && !commandError;
+  const showExample = phase === "idle" && !draft && !showSpeakerWarning && !inlineResponse && !commandError && !savedBill;
+  const actionAvailable = phase === "idle" || phase === "generatingReply" || phase === "speaking";
+  const micUnavailable = ["micPermission", "unsupportedMicrophone", "micFailed"].includes(commandError?.messageKey);
 
   useLayoutEffect(() => {
     if (!restoreFocus.current || (busy && !offline)) return;
@@ -82,17 +137,33 @@ export default function VoiceCommand({ state, visible, busy }) {
   }
 
   return (
-    <section className="panel command" aria-labelledby="voice-heading" ref={panel}>
-      <h2 id="voice-heading">{t("voiceCommand")}</h2>
-      <div className="command-controls">
-        {visible ? <Microphone active={conversationActive} recording={phase === "recording"} busy={busy} hasDraft={Boolean(draft)} onToggle={toggleConversation} /> : null}
+    <section className="command" aria-labelledby="workspace-heading" ref={panel}>
+      {heading}
+      {visible ? <Microphone active={conversationActive} phase={phase} busy={busy}
+        hasDraft={Boolean(draft)} onToggle={() => void toggleConversation(language)} /> : null}
+      <div className="command-details">
         <p id="instruction" className="instruction" role="status"
           hidden={offline}>
           {instruction}
         </p>
         {showExample ? <p className="command-example"><VoiceExample /></p> : null}
-        <CommandResponse result={response} draft={draft} playingId={state.playingId} savedEntry={savedEntry} />
+        <CommandResponse result={inlineResponse} draft={draft} playingId={state.playingId} />
+        {savedBill && <div>
+          <div className="entry-actions">
+            {response.recordingId && <PlayButton id={response.recordingId} playingId={state.playingId} />}
+            <BillShare entry={savedBill} />
+          </div>
+          <small className="share-hint">{t("voiceShareHint", { customer: customerName(t, language, savedBill.customer) })}</small>
+        </div>}
+        {visible && draft && <div className="draft-actions">
+          {draft.kind !== "phone" && !draft.pricingItem && !draft.correcting && <button className="action" type="button" disabled={!actionAvailable}
+            onClick={() => void submitTypedAction("/api/draft/decision", { draftId: draft.id, decision: "yes" }, language)}>{t("saveEntry")}</button>}
+          <button className="action action--quiet" type="button" disabled={!actionAvailable}
+            onClick={() => void submitTypedAction("/api/draft/decision", { draftId: draft.id, decision: "cancel" })}>{t("discardDraft")}</button>
+        </div>}
         <CommandResponse result={commandError} error />
+        {micUnavailable && commandError.messageKey === "micPermission" && <p className="instruction">{t("micPermissionHelp")}</p>}
+        {visible && !draft && <ManualEntry busy={busy} balances={state.balances} />}
         {offline ? <button id="retry" className="action primary" type="button" onClick={retry}>{t("retry")}</button> : null}
       </div>
     </section>

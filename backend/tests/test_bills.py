@@ -106,10 +106,93 @@ class OrderTests(LedgerCase):
             item("चावल", "2", "kg"), item("दूध", "1", "pc")]))
         self.assertEqual([(i["name"], i["paise"]) for i in ledger["draft"]["items"]], [("Chawal", 12000), ("Doodh", 3000)])
 
-    def test_bill_20_model_spelling_maps_to_known_item(self):
-        _, ledger = self.say("Sunita took 2 kg rice on credit", reply("bill", "Sunita", items=[
-            item("rice", "2", "kg", name="Chawal")]))
-        self.assertEqual((ledger["draft"]["items"][0]["name"], ledger["draft"]["paise"]), ("Chawal", 12000))
+    def test_english_order_uses_saved_hindi_rates_without_model_aliases(self):
+        _, ledger = self.say("Sunita bought two kilos of rice and one packet of milk on credit",
+                             reply("bill", "Sunita", items=[item("of rice", "2", "kg"), item("one packet of milk", "1", "pc")]))
+        self.assertEqual([(i["name"], i["paise"]) for i in ledger["draft"]["items"]],
+                         [("Chawal", 12000), ("Doodh", 3000)])
+
+    def test_localized_item_labels_find_the_same_saved_rate(self):
+        examples = (
+            ("சுனிதா 2 கிலோ அரிசி கடனாக வாங்கினார்", "சுனிதா", "அரிசி", "Arisi"),
+            ("সুনীতা 2 কেজি চাল বাকিতে কিনেছেন", "সুনীতা", "চাল", "Chal"),
+            ("సునీత 2 కిలోల బియ్యం అరువుగా తీసుకుంది", "సునీత", "బియ్యం", "Biyyam"),
+        )
+        for transcript, customer, name, model_name in examples:
+            with self.subTest(name=name):
+                _, ledger = self.say(transcript, reply("bill", customer, "Sunita",
+                                                       items=[item(name, "2", "kg", name=model_name)]))
+                line = ledger["draft"]["items"][0]
+                self.assertEqual((line["name"], line["paise"]), ("Chawal", 12000))
+                self.say("cancel")
+
+    def test_model_cannot_choose_between_two_rates_for_a_shared_regional_label(self):
+        with app.database() as conn:
+            conn.executemany("INSERT INTO prices VALUES (?, ?, ?, 'kg', ?, '2026-01-01')",
+                             [(SCOPE, "cheeni", "Cheeni", 4500), (SCOPE, "shakkar", "Shakkar", 5500)])
+        with self.assertRaisesRegex(UserError, "matches more than one item"):
+            self.say("சுனிதா 1 கிலோ சர்க்கரை வாங்கினார்", reply("bill", "சுனிதா", "Sunita",
+                                                            items=[item("சர்க்கரை", "1", "kg", name="Cheeni")]))
+        self.assertIsNone(self.ledger()["draft"])
+
+    def test_marathi_basmati_label_keeps_its_own_rate(self):
+        with app.database() as conn:
+            conn.execute("INSERT INTO prices VALUES (?, 'basmati chawal', 'Basmati Rice', 'kg', 12500, '2026-01-01')", (SCOPE,))
+        transcript = "रमेश २ किलो बासमती तांदूळ"
+        model_reply = reply("bill", "रमेश", "Ramesh", items=[item("बासमती तांदूळ", "2", "kg", name="Chawal")])
+        _, ledger = self.say(transcript, model_reply)
+        self.assertEqual((ledger["draft"]["items"][0]["name"], ledger["draft"]["paise"]), ("Basmati Rice", 25000))
+
+    def test_tamil_joined_basmati_label_keeps_its_own_rate(self):
+        with app.database() as conn:
+            conn.execute("INSERT INTO prices VALUES (?, 'basmati chawal', 'Basmati Rice', 'kg', 12500, '2026-01-01')", (SCOPE,))
+        transcript = "ரமேஷ் 2 கிலோ பாஸ்மதி அரிசிக் கடனாக வாங்கினார்"
+        for spelling in ("பாஸ்மதி அரிசி", "பாஸ்மதி அரிசிக்"):
+            with self.subTest(spelling=spelling):
+                model_reply = reply("bill", "ரமேஷ்", "Ramesh", items=[item(spelling, "2", "kg", name="Chawal")])
+                _, ledger = self.say(transcript, model_reply)
+                self.assertEqual((ledger["draft"]["items"][0]["name"], ledger["draft"]["paise"]), ("Basmati Rice", 25000))
+                self.say("cancel")
+
+    def test_model_singular_matches_only_the_spoken_battery_variant(self):
+        with app.database() as conn:
+            conn.executemany("INSERT INTO prices VALUES (?, ?, ?, 'pc', ?, '2026-01-01')",
+                             [(SCOPE, "aa batteries", "AA Batteries", 3000), (SCOPE, "aaa batteries", "AAA Batteries", 4000)])
+        _, ledger = self.say("Ramesh bought one AA battery and two AAA batteries on credit",
+                             reply("bill", "Ramesh", items=[item("AA battery", "one", "pc"), item("AAA battery", "two", "pc")]))
+        self.assertEqual([(i["name"], i["paise"]) for i in ledger["draft"]["items"]],
+                         [("AA Batteries", 3000), ("AAA Batteries", 8000)])
+
+    def test_alias_evidence_does_not_match_a_generic_item_inside_a_variety(self):
+        with self.assertRaisesRegex(UserError, "verify an item"):
+            self.say("Ramesh bought 2 kilos of Basmati rice on credit",
+                     reply("bill", "Ramesh", items=[item("Chawal", "2", "kg")]))
+
+    def test_exact_english_rate_wins_without_merging_existing_items(self):
+        with app.database() as conn:
+            conn.execute("INSERT INTO prices VALUES (?, 'rice', 'Rice', 'kg', 9000, '2026-01-01')", (SCOPE,))
+        _, ledger = self.say("Sunita bought 2 kilos of rice on credit",
+                             reply("bill", "Sunita", items=[item("rice", "2", "kg", name="Chawal")]))
+        self.assertEqual((ledger["draft"]["items"][0]["name"], ledger["draft"]["paise"]), ("Rice", 18000))
+
+    def test_qualified_english_item_is_not_renamed_by_the_model(self):
+        result, ledger = self.say("Sunita bought 2 kilos of basmati rice on credit",
+                                   reply("bill", "Sunita", items=[item("basmati rice", "2", "kg", name="Chawal")]))
+        self.assertEqual((result["kind"], ledger["draft"]["pricingItem"]), ("pricing", "Basmati rice"))
+
+    def test_setting_english_rate_updates_existing_alias_and_keeps_its_unit(self):
+        self.say("The rate of rice is 65 rupees", reply("set_rate", item_text="rice", rupees="65"))
+        _, ledger = self.say("yes")
+        self.assertIn({"name": "Chawal", "unit": "kg", "paise": 6500}, ledger["prices"])
+        self.assertNotIn("Rice", [price["name"] for price in ledger["prices"]])
+
+    def test_ambiguous_alias_requires_an_exact_name(self):
+        with app.database() as conn:
+            conn.execute("INSERT INTO prices VALUES (?, 'dhaniya', 'Dhaniya', 'kg', 3000, '2026-01-01')", (SCOPE,))
+            conn.execute("INSERT INTO prices VALUES (?, 'coriander', 'Coriander', 'kg', 4500, '2026-01-01')", (SCOPE,))
+        with self.assertRaisesRegex(UserError, "matches more than one item"):
+            self.say("Sunita bought 1 kilo of dhania on credit", reply("bill", "Sunita", items=[item("dhania", "1", "kg")]))
+        self.assertIsNone(self.ledger()["draft"])
 
     def test_bill_20_model_cannot_rename_latin_item_to_unknown_name(self):
         _, ledger = self.say("Ramesh 1 kilo besan le gaya", reply("bill", "Ramesh", items=[
@@ -119,6 +202,20 @@ class OrderTests(LedgerCase):
     def test_bill_1_credit_with_items_becomes_bill(self):
         _, ledger = self.say("Ramesh 2 kilo chawal le gaya", reply("credit", "Ramesh", items=[item("chawal", "2", "kg")]))
         self.assertEqual(ledger["draft"]["paise"], 12000)
+
+    def test_bill_uses_lines_when_model_copies_quantity_to_rupees(self):
+        transcript = "சுனிதா 2 கிலோ அரிசி கடனாக வாங்கினார்"
+        _, ledger = self.say(transcript, reply("credit", "சுனிதா", "Sunitha", rupees="2",
+                                              items=[item("அரிசி", "2", "kg", amount="2", name="Chawal")],
+                                              item_text="அரிசி", item_name="Chawal", quantity="2", unit="kg"))
+        self.assertEqual(ledger["draft"]["paise"], 12000)
+        self.assertEqual(ledger["draft"]["items"][0]["name"], "Chawal")
+
+    def test_missing_bill_lines_do_not_turn_quantity_into_credit(self):
+        with self.assertRaisesRegex(UserError, "item quantity"):
+            self.say("சுனிதா 2 கிலோ அரிசி கடனாக வாங்கினார்",
+                     reply("credit", "சுனிதா", "Sunitha", rupees="2", quantity="2", unit="kg"))
+        self.assertIsNone(self.ledger()["draft"])
 
     def test_bill_5_line_limit(self):
         many = [item(f"item{i}", "1", "pc") for i in range(21)]
@@ -311,6 +408,20 @@ class LocalRulesTests(unittest.TestCase):
         self.assertEqual(self.local("Ramesh ne 500 jama kiye"), ("payment", "Ramesh", 50000))
         self.assertEqual(self.local("सुनीता ने पाँच सौ रुपये दिए", names=()), ("payment", "Sunita", 50000))
         self.assertEqual(self.local("भीमेश का कितना बाकी है"), ("balance", "Bhimesh", None))
+
+    def test_taking_money_and_returning_money_have_opposite_directions(self):
+        examples = (
+            ("भीमेश तीन सौ रुपए वापस ले गया यार", "credit"),
+            ("Bhimesh 300 wapas le gaya yaar", "credit"),
+            ("Bhimesh took 300rs", "credit"),
+            ("Bhimesh borrowed three hundred rupees from me", "credit"),
+            ("भीमेश तीन सौ रुपए वापस दे गया यार", "payment"),
+            ("भीमेश से तीन सौ रुपए वापस लिए", "payment"),
+            ("Bhimesh paid back three hundred rupees", "payment"),
+        )
+        for phrase, intent in examples:
+            with self.subTest(phrase=phrase):
+                self.assertEqual(self.local(phrase), (intent, "Bhimesh", 30000))
 
     def test_hindi_order_with_rates_before_quantities(self):
         intent, customer, value = self.local(

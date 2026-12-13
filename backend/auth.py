@@ -9,7 +9,12 @@ import uuid
 from collections import OrderedDict
 from http.cookies import CookieError, SimpleCookie
 
-LANGUAGES = ("en", "hi", "ta", "te")
+if __package__:
+    from .languages import REGISTRY
+else:
+    from languages import REGISTRY
+
+LANGUAGES = tuple(REGISTRY)
 COOKIE_NAME = "dukaan_session"
 SESSION_SECONDS = 7 * 24 * 60 * 60
 USERNAME = re.compile(r"[A-Za-z0-9_.-]{3,32}")
@@ -31,7 +36,8 @@ def credentials(payload, signup):
     if isinstance(username, str):
         username = username.strip()
     valid_username = isinstance(username, str) and USERNAME.fullmatch(username)
-    valid_password = isinstance(password, str) and 15 <= len(password) <= 128
+    # Keep the existing signup bounds without locking out accounts created by older clients.
+    valid_password = isinstance(password, str) and bool(password) and (not signup or 15 <= len(password) <= 128)
     if valid_password:
         try:
             password = password.encode("utf-8")

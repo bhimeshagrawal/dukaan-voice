@@ -1,11 +1,13 @@
 """Auto-save flow: entries are saved as soon as they are understood, checked by ear, and undone if wrong."""
+import io
+import json
 import os
 import unittest
 from datetime import datetime, timedelta, timezone
 from email.message import Message
 from unittest.mock import patch
 
-from backend import app, bills, local_rules, recordings
+from backend import app, bills, commands, local_rules, recordings
 from backend.errors import UserError
 from backend.tests import ledger_schema
 
@@ -38,6 +40,34 @@ class AutoSaveTests(unittest.TestCase):
     def test_payment_and_rate_are_saved_without_a_yes(self):
         self.assertEqual(self.say("Ramesh 500 de gaya")[0]["kind"], "saved")
         self.assertEqual(self.say("aaj aloo 6 rupaye kilo")[0]["kind"], "rate_saved")
+
+    def test_voice_transaction_increases_due_then_repayment_restores_it(self):
+        self.enterContext(patch.dict(os.environ, {"AUTO_SAVE": "on"}))
+        self.say("Bhimesh 30 le gaya")
+        for transcript, kind, expected in (
+            ("भीमेश तीन सौ रुपए वापस ले गया यार", "credit", 33000),
+            ("भीमेश तीन सौ रुपए वापस दे गया यार", "payment", 3000),
+        ):
+            with self.subTest(kind=kind):
+                handler = app.Handler.__new__(app.Handler)
+                handler.path = "/api/command"
+                body = json.dumps({"audio": "fixture", "draftId": None}).encode()
+                handler.headers = Message()
+                handler.headers["Content-Type"] = "application/json"
+                handler.headers["Content-Length"] = str(len(body))
+                handler.rfile = io.BytesIO(body)
+                with patch.object(handler, "account", return_value={"id": "f" * 32, "language": "hi"}), \
+                        patch.object(app.VOICE, "transcribe", return_value=(transcript, "hi")), \
+                        patch.object(commands.OllamaCommandModel, "extract") as extract, \
+                        patch.object(handler, "send_data") as sent:
+                    handler.do_POST()
+                extract.assert_not_called()
+                status, payload = sent.call_args.args
+                self.assertEqual(status, 200, payload)
+                self.assertEqual(payload["result"]["kind"], "saved")
+                self.assertEqual((payload["entries"][0]["kind"], payload["entries"][0]["paise"]), (kind, 30000))
+                self.assertEqual((payload["balances"][0]["customer"], payload["balances"][0]["paise"]),
+                                 ("Bhimesh", expected))
 
     def test_unknown_rate_is_still_asked_then_saved(self):
         result, ledger = self.say("Riya 1 sabun le gayi")
@@ -93,11 +123,61 @@ class AutoSaveTests(unittest.TestCase):
             result, ledger = self.say("Riya ko 5 kilo aloo diya")
         self.assertEqual((result["kind"], ledger["draft"]["paise"]), ("readback", 2500))
 
-    def post(self, path, ledger):
+    def test_manual_entry_is_idempotent_and_undo_restores_the_balance(self):
+        ledger = "f" * 32
+        entry = {"id": "b" * 32, "kind": "credit", "customer": "Ramesh", "amount": "250.50"}
+        for _ in range(2):
+            status, payload = self.post("/api/entries/manual", ledger, entry)
+            self.assertEqual((status, len(payload["entries"]), payload["balances"][0]["paise"]), (200, 1, 25050))
+        saved_id = payload["result"]["entry_id"]
+        status, payload = self.post("/api/entries/manual", ledger, {**entry, "amount": "100"})
+        self.assertEqual((status, payload["errorKey"]), (409, "manualEntryChanged"))
+        status, payload = self.post("/api/entries/manual", ledger, {**entry, "amount": "1e2"})
+        self.assertEqual((status, payload["errorKey"]), (400, "invalidManualEntry"))
+        status, payload = self.post(f"/api/entries/{saved_id}/remove", ledger)
+        self.assertEqual((status, payload["result"]["entry"]["balance"], payload["balances"]), (200, 0, []))
+
+    def test_model_parsed_voice_credit_auto_saves_without_a_tap(self):
+        transcript = "Please record that Ramesh now owes 250 rupees for the loan."
+        model_reply = json.dumps({
+            "intent": "credit", "customer_text": "Ramesh", "customer": "Ramesh", "rupees": "250",
+        })
+        with patch.dict(os.environ, {"AUTO_SAVE": "on"}), \
+                patch.object(app.VOICE, "transcribe", return_value=(transcript, "en")), \
+                patch.object(commands.OllamaCommandModel, "extract", return_value=model_reply) as extract:
+            status, payload = self.post("/api/command", "f" * 32, {"audio": "YXVkaW8=", "draftId": None})
+        extract.assert_called_once()
+        self.assertEqual(status, 200, payload)
+        self.assertEqual((payload["result"]["kind"], payload["result"]["auto"], payload["draft"]), ("saved", True, None))
+        self.assertEqual(payload["balances"][0]["paise"], 25000)
+
+    def test_tap_save_links_recording_when_auto_save_is_off(self):
+        self.enterContext(patch.dict(os.environ, {"AUTO_SAVE": "off"}))
+        with app.database() as conn:
+            result = app.apply_command(conn, SCOPE, None, "credit", "Ramesh", 25000)
+            draft = app.get_draft(conn, SCOPE)
+            recordings.record(conn, SCOPE, "a" * 32, b"audio", "audio/webm", "Ramesh 250", None, draft, result)
+            result = app.apply_command(conn, SCOPE, draft, "credit", "Ramesh", 25000)
+            self.assertEqual((result["kind"], app.snapshot(conn, SCOPE)["entries"]), ("readback", []))
+        ledger = "f" * 32
+        status, payload = self.post("/api/entries/manual", ledger, {
+            "id": "b" * 32, "kind": "credit", "customer": "Ramesh", "amount": "250",
+        })
+        self.assertEqual((status, payload["errorKey"]), (409, "resolveDraftFirst"))
+        status, payload = self.post("/api/draft/decision", ledger, {"draftId": "stale", "decision": "yes"})
+        self.assertEqual((status, payload["errorKey"]), (409, "draftChanged"))
+        status, payload = self.post("/api/draft/decision", ledger, {"draftId": draft["id"], "decision": "yes"})
+        self.assertEqual((status, payload["draft"], payload["balances"][0]["paise"]), (200, None, 25000))
+        self.assertEqual(payload["entries"][0]["recordings"][0]["id"], "a" * 32)
+
+    def post(self, path, ledger, payload=None):
         handler = app.Handler.__new__(app.Handler)
         handler.path = path
         handler.headers = Message()
         handler.headers["Content-Type"] = "application/json"
+        body = json.dumps(payload or {}).encode()
+        handler.headers["Content-Length"] = str(len(body))
+        handler.rfile = io.BytesIO(body)
         with patch.object(handler, "account", return_value={"id": ledger}), \
                 patch.object(handler, "send_data") as sent:
             handler.do_POST()

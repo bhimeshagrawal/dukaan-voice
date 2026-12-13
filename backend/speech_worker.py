@@ -5,8 +5,12 @@ import os
 import sys
 import tempfile
 import traceback
-import unicodedata
 from pathlib import Path
+
+if __package__:
+    from .languages import REGISTRY, transcript_language
+else:
+    from languages import REGISTRY, transcript_language
 
 
 def load_stt(torch):
@@ -21,15 +25,32 @@ def load_stt(torch):
     with torch.inference_mode():
         model.transcribe([torch.zeros(16000)])
 
-    def recognize(wav):
+    def recognize(wav, language=None):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "recording.wav"
             path.write_bytes(wav)
             (transcript,) = model.transcribe([str(path)])
-        # The model returns text without a language code. Use the script to select the reply language.
-        letters = [char for char in transcript if char.isalpha()]
-        english = letters and all(unicodedata.name(char, "").startswith("LATIN ") for char in letters)
-        return transcript, "en" if english else "hi"
+        return transcript, transcript_language(transcript, language)
+
+    return recognize
+
+
+def load_indicconformer():
+    import soundfile
+    import torch
+    from transformers import AutoModel
+
+    model = AutoModel.from_pretrained(
+        "ai4bharat/indic-conformer-600m-multilingual",
+        revision="2a77d305038dfc502fd9464e7d028b90381976cb",
+        trust_remote_code=True,
+    )
+
+    def recognize(wav, language):
+        if REGISTRY.get(language, {}).get("asr") != "indicconformer":
+            raise ValueError("Unsupported IndicConformer language.")
+        samples, _ = soundfile.read(io.BytesIO(wav), dtype="float32")
+        return model(torch.from_numpy(samples).unsqueeze(0), language, "ctc"), language
 
     return recognize
 
@@ -50,10 +71,11 @@ def load_tts():
     description_tokenizer = AutoTokenizer.from_pretrained(model.config.text_encoder._name_or_path)
     descriptions = {
         language: description_tokenizer(
-            f"{speaker} speaks clearly at a moderate pace. The recording has no background noise.",
+            f"{settings.get('speaker', 'The speaker')} speaks clearly at a moderate pace. "
+            "The recording has no background noise.",
             return_tensors="pt",
         )
-        for language, speaker in {"hi": "Divya", "en": "Mary"}.items()
+        for language, settings in REGISTRY.items()
     }
 
     def synthesize(text, language):
@@ -80,7 +102,8 @@ def main(stage, output):
         import torch
 
         torch.set_num_threads(4)
-        work = load_stt(torch) if stage == "stt" else load_tts()
+        loaders = {"stt": lambda: load_stt(torch), "indicconformer": load_indicconformer, "tts": load_tts}
+        work = loaders[stage]()
     except Exception as exc:
         traceback.print_exc()
         detail = next(iter(str(exc).strip().splitlines()), "model setup failed")
@@ -92,8 +115,8 @@ def main(stage, output):
         try:
             payload = json.loads(line)
             with torch.inference_mode():
-                if stage == "stt":
-                    text, language = work(base64.b64decode(payload["audio"], validate=True))
+                if stage != "tts":
+                    text, language = work(base64.b64decode(payload["audio"], validate=True), payload.get("language"))
                     result = {"text": text, "language": language}
                 else:
                     wav = work(payload["text"], payload["language"])
@@ -106,7 +129,7 @@ def main(stage, output):
 
 if __name__ == "__main__":
     (stage,) = sys.argv[1:]
-    if stage not in {"stt", "tts"}:
+    if stage not in {"stt", "indicconformer", "tts"}:
         raise SystemExit("Unknown speech stage.")
     # Keep model logs away from the JSON protocol.
     with os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8") as protocol:

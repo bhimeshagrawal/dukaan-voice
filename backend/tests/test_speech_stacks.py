@@ -9,11 +9,35 @@ from unittest.mock import patch
 
 from backend import app
 from backend.errors import UserError
+from backend.languages import REGISTRY, transcript_language
 from backend.speech_text import normalize_speech
 from backend.voice import Voice
 
 
 class SpeechTests(unittest.TestCase):
+    def test_uses_preference_to_distinguish_languages_with_the_same_script(self):
+        self.assertEqual(transcript_language("रमेशचे पाच रुपये बाकी", "mr"), "mr")
+        self.assertEqual(transcript_language("रमेशको कति बाँकी छ", "ne"), "ne")
+        self.assertEqual(transcript_language("ৰমেশৰ বাকী", "bn"), "as")
+        self.assertEqual(transcript_language("ரமேஷ் கணக்கு", "hi"), "ta")
+        self.assertEqual(transcript_language("Ramesh paid 20", "te"), "en")
+
+    def test_selects_indicconformer_for_maithili_and_sindhi(self):
+        voice = Voice()
+        with patch.object(voice.speech.indicconformer, "request", return_value={"text": "हाँ", "language": "mai"}) as call:
+            for language in ("mai", "sd"):
+                voice.speech.transcribe(b"test", language)
+            self.assertEqual([item.kwargs["language"] for item in call.call_args_list], ["mai", "sd"])
+
+    def test_all_reply_languages_expand_currency_without_english_units(self):
+        for language in REGISTRY:
+            with self.subTest(language=language):
+                text = normalize_speech("₹250.50", language)
+                self.assertTrue(text)
+                self.assertNotRegex(text, r"[₹0-9]")
+                if language != "en":
+                    self.assertNotIn("rupees", text)
+
     def test_worker_receives_validated_wav_and_returns_language(self):
         stream = io.BytesIO()
         with wave.open(stream, "wb") as clip:

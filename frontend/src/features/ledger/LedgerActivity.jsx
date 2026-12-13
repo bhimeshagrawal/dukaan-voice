@@ -1,8 +1,9 @@
+import { useState } from "react";
 import { useLanguage } from "../../i18n/LanguageProvider.jsx";
-import { balanceText, customerName, formatEntryTime, itemCount, kindLabel, lineDetail, lineName, money, rateText } from "./format.js";
+import { balanceText, commandMessage, customerName, formatEntryTime, itemCount, kindLabel, lineDetail, lineName, money } from "./format.js";
 import { PlayButton } from "../voice/VoiceCommand.jsx";
 import BillShare from "./BillShare.jsx";
-import { removeEntry } from "./ledgerStore.js";
+import { connectLedger, removeEntry } from "./ledgerStore.js";
 
 function EmptyLedger() {
   const { t } = useLanguage();
@@ -21,43 +22,63 @@ function EmptyLedger() {
 }
 
 function EntryItems({ items }) {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   if (!items?.length) return null;
   return (
     <details>
       <summary>{t("showItems")}</summary>
       <ul className="entry-lines">
-        {items.map((line, index) => <li key={index}>{lineName(t, line.name)} {lineDetail(t, line)} · {money(line.paise)}</li>)}
+        {items.map((line, index) => <li key={index}>{lineName(t, language, line.name)} {lineDetail(t, language, line)} · {money(language, line.paise)}</li>)}
       </ul>
     </details>
   );
 }
 
-export default function LedgerActivity({ balances, entries, prices = [], visible, offline, playingId = null }) {
+export default function LedgerActivity({ balances, entries, visible, offline, phase, playingId = null, commandError, response }) {
   const { language, t } = useLanguage();
+  const [showCustomers, setShowCustomers] = useState(false);
+  const [query, setQuery] = useState("");
+  const term = query.trim().normalize("NFKC").toLowerCase();
+  const matchingBalances = showCustomers ? balances.filter(({ customer }) => [
+    customer, customerName(t, language, customer),
+  ].some((name) => name.normalize("NFKC").toLowerCase().includes(term))) : [];
+  const canRemove = ["idle", "generatingReply", "speaking"].includes(phase);
+  const actionError = ["removeFailed", "playbackFailed"].includes(commandError?.messageKey) ? commandError : null;
   return (
-    <section className="panel ledger" aria-labelledby="ledger-heading">
-      <h2 id="ledger-heading">{t("ledgerActivity")}</h2>
+    <section className="ledger" aria-labelledby="workspace-heading">
       {!visible ? <p className="ledger-status" role="status">{t(offline ? "ledgerUnavailable" : "loadingLedger")}</p> : null}
-      {visible && !entries.length ? <EmptyLedger /> : null}
-      {visible && balances.length > 0 ? (
+      {offline && <button className="action ledger-retry" type="button" onClick={() => void connectLedger()}>{t("retry")}</button>}
+      {actionError && <p className="response" data-kind="error" role="alert">{t(actionError.messageKey)}</p>}
+      {response?.kind === "removed" && <p className="response" data-kind="removed" role="status">{commandMessage(t, language, response)}</p>}
+      {visible ? (
+        <div className="ledger-views" role="group" aria-label={t("ledgerActivity")}>
+          <button type="button" aria-pressed={!showCustomers} onClick={() => setShowCustomers(false)}>{t("recentEntries")}</button>
+          <button type="button" aria-pressed={showCustomers} onClick={() => setShowCustomers(true)}>{t("customerBalances")}</button>
+        </div>
+      ) : null}
+      {visible && !showCustomers && !entries.length ? <EmptyLedger /> : null}
+      {visible && showCustomers ? (
         <div className="ledger-group">
-          <h3>{t("customerBalances")}</h3>
+          <label className="field-stack">{t("searchCustomers")}
+            <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
+          </label>
+          {matchingBalances.length === 0 ? <p className="ledger-status" role="status">
+            {t(term ? "noMatchingCustomers" : "noCustomerBalances")}
+          </p> : null}
           <ul id="balances" aria-label={t("customerBalances")}>
-            {balances.map(({ customer, paise, latest }) => (
+            {matchingBalances.map(({ customer, paise, latest }) => (
               <li key={latest}>
-                <strong>{customer}</strong>
+                <strong><bdi>{customerName(t, language, customer)}</bdi></strong>
                 <strong className="balance-amount" data-state={paise > 0 ? "due" : paise < 0 ? "advance" : "settled"}>
-                  {balanceText(t, paise)}
+                  {balanceText(t, language, paise)}
                 </strong>
               </li>
             ))}
           </ul>
         </div>
       ) : null}
-      {visible && entries.length > 0 ? (
+      {visible && !showCustomers && entries.length > 0 ? (
         <div className="ledger-group">
-          <h3>{t("recentEntries")}</h3>
           <ul id="entries" aria-label={t("confirmedEntries")}>
             {entries.map((entry) => {
               const items = entry.items ?? [];
@@ -65,26 +86,26 @@ export default function LedgerActivity({ balances, entries, prices = [], visible
               const cash = entry.kind === "cash_sale";
               const removed = Boolean(entry.removed_at);
               return (
-                <li key={entry.id} className={removed ? "removed" : undefined}>
-                  <div>
-                    <strong>{customerName(t, entry.customer)}</strong>
+                <li key={entry.id} className={removed ? "ledger-entry removed" : "ledger-entry"}>
+                  <div className="ledger-entry-name">
+                    <strong><bdi>{customerName(t, language, entry.customer)}</bdi></strong>
                     <small>{[
-                      kindLabel(t, entry.kind),
                       count && itemCount(t, language, count),
-                      formatEntryTime(language, entry.created_at),
-                      removed ? t("removed") : !cash && t("entryBalance", { balance: balanceText(t, entry.balance) }),
+                      removed ? t("removed") : !cash && t("entryBalance", { balance: balanceText(t, language, entry.balance) }),
                     ].filter(Boolean).join(" · ")}</small>
                     <EntryItems items={items} />
                   </div>
-                  <strong className="entry-amount" data-kind={entry.kind}>{{ credit: "+", payment: "−" }[entry.kind] ?? ""}{money(entry.paise)}</strong>
-                  {/* Actions get their own full-width line, in the same order on every entry. */}
+                  <strong className="entry-amount" data-kind={entry.kind}>{{ credit: "+", payment: "−" }[entry.kind] ?? ""}{money(language, entry.paise)}</strong>
+                  <span className="entry-kind" data-kind={entry.kind}>{kindLabel(t, entry.kind)}</span>
+                  <time className="entry-time" dateTime={entry.created_at}>{formatEntryTime(language, entry.created_at)}</time>
                   <div className="entry-actions entry-row-actions">
                     {entry.recordings?.length ? (
                       <PlayButton id={entry.recordings[0].id} playingId={playingId} label="playRecording" />
                     ) : null}
                     <BillShare entry={entry} />
                     {removed ? null : (
-                      <button type="button" className="remove" onClick={() => void removeEntry(entry, t)}>{t("remove")}</button>
+                      <button type="button" className="remove" disabled={!canRemove}
+                        onClick={() => void removeEntry(entry, t, language)}>{t("remove")}</button>
                     )}
                   </div>
                 </li>
@@ -92,14 +113,6 @@ export default function LedgerActivity({ balances, entries, prices = [], visible
             })}
           </ul>
         </div>
-      ) : null}
-      {visible && prices.length > 0 ? (
-        <details className="ledger-group rates">
-          <summary>{t("rates", { count: prices.length })}</summary>
-          <ul aria-label={t("itemRates")}>
-            {prices.map((price) => <li key={price.name}><span>{price.name}</span><span>{rateText(t, price.paise, price.unit)}</span></li>)}
-          </ul>
-        </details>
       ) : null}
     </section>
   );

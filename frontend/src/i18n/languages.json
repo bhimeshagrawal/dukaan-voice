@@ -1,0 +1,18 @@
+{
+  "en": { "name": "English", "locale": "en-IN", "script": "LATIN", "speaker": "Mary" },
+  "hi": { "name": "हिन्दी", "locale": "hi-IN", "script": "DEVANAGARI", "speaker": "Divya" },
+  "as": { "name": "অসমীয়া", "locale": "as-IN", "script": "BENGALI", "speaker": "Sita" },
+  "bn": { "name": "বাংলা", "locale": "bn-IN", "script": "BENGALI", "speaker": "Aditi" },
+  "gu": { "name": "ગુજરાતી", "locale": "gu-IN", "script": "GUJARATI", "speaker": "Neha" },
+  "kn": { "name": "ಕನ್ನಡ", "locale": "kn-IN", "script": "KANNADA", "speaker": "Suresh" },
+  "mai": { "name": "मैथिली", "locale": "mai-IN", "script": "DEVANAGARI", "asr": "indicconformer" },
+  "ml": { "name": "മലയാളം", "locale": "ml-IN", "script": "MALAYALAM", "speaker": "Anjali" },
+  "mr": { "name": "मराठी", "locale": "mr-IN", "script": "DEVANAGARI", "speaker": "Sunita" },
+  "ne": { "name": "नेपाली", "locale": "ne-NP", "script": "DEVANAGARI", "speaker": "Amrita" },
+  "or": { "name": "ଓଡ଼ିଆ", "locale": "or-IN", "script": "ORIYA", "speaker": "Debjani" },
+  "pa": { "name": "ਪੰਜਾਬੀ", "locale": "pa-Guru-IN", "script": "GURMUKHI", "speaker": "Gurpreet" },
+  "sa": { "name": "संस्कृतम्", "locale": "sa-IN", "script": "DEVANAGARI", "speaker": "Aryan" },
+  "sd": { "name": "سنڌي", "locale": "sd-Arab-IN", "script": "ARABIC", "dir": "rtl", "asr": "indicconformer" },
+  "ta": { "name": "தமிழ்", "locale": "ta-IN", "script": "TAMIL", "speaker": "Jaya" },
+  "te": { "name": "తెలుగు", "locale": "te-IN", "script": "TELUGU", "speaker": "Prakash" }
+}
