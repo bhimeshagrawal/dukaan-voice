@@ -448,6 +448,17 @@ class CommandInterpreter:
                 # "Riya ko 5 kilo aloo diya aur bill WhatsApp pe bhej do": record it, then send it.
                 intent, customer, value = self.interpret(order, None, names, items, language)
                 return "then_share", customer, {"intent": intent, "customer": customer, "value": value}
+            paid = local_rules.split_payment_tail(transcript)
+            if paid:
+                # "Ramesh 1 kilo chawal le gaya, par 200 hi diye": the bill on credit, then 200 paid now.
+                order, paise = paid
+                intent, customer, value = self.interpret(order, None, names, items, language)
+                named = customer and local_rules.customer_key(customer) != local_rules.customer_key(bills.WALK_IN)
+                if named and intent == "bill":
+                    value = {**value, "kind": "credit"}
+                if named and intent in ("bill", "credit"):
+                    return "then_pay", customer, {"intent": intent, "customer": customer, "value": value, "paid": paise}
+                return intent, customer, value
         itemized = bool(draft and draft.get("items"))
         if draft:
             correcting = draft["correcting"]

@@ -202,32 +202,36 @@ function adoptLedger(data) {
   if (sharedEntryId) savedEntry = entries.find(({ id, removed_at }) => id === sharedEntryId && !removed_at) ?? null;
 }
 
-// Replay a saved voice command (spec 05). Tapping the same one again stops it.
+function stopRecordingPlayback() {
+  if (!playing) return;
+  const { stop, context } = playing;
+  playing = null;
+  stop.abort();
+  if (context) void context.close().catch(() => {});
+  publish();
+}
+
 export async function playRecording(id) {
   const same = playing?.id === id;
-  if (playing) {
-    playing.audio.pause();
-    URL.revokeObjectURL(playing.url);
-    playing = null;
-    publish();
-  }
+  stopRecordingPlayback();
   if (same) return;
+
+  const playback = { id, stop: new AbortController(), context: null };
+  const { signal } = playback.stop;
+  playing = playback;
+  if (["playbackFailed", "recordingUnavailable"].includes(commandError?.messageKey)) commandError = null;
   try {
-    const url = URL.createObjectURL(await requestRecording(id));
-    const audio = new Audio(url);
-    playing = { id, audio, url };
-    audio.onended = () => {
-      if (playing?.id !== id) return;
-      URL.revokeObjectURL(url);
-      playing = null;
-      publish();
-    };
+    // Resume during the tap, before waiting for the authenticated download.
+    const context = playback.context = new AudioContext();
+    const ready = context.resume();
     publish();
-    await audio.play();
+    const [, bytes] = await Promise.all([ready, requestRecording(id, signal)]);
+    if (signal.aborted) return;
+    if (!await playAudio(context, bytes, signal) && !signal.aborted) showError("playbackFailed");
   } catch (error) {
-    playing = null;
-    showError("playbackFailed", error);
-    publish();
+    if (!signal.aborted) showError("playbackFailed", error);
+  } finally {
+    if (playing === playback) stopRecordingPlayback();
   }
 }
 
@@ -330,14 +334,20 @@ async function submit(audio, session, clip = null) {
         "नकद बिक्री दर्ज हो गई।", `Saved a cash sale of ${spokenAmount.format(entry.paise / 100)} rupees.`,
         entry.recordings?.[0]?.id ?? null);
     } else if (entry && !entry.removed_at) {
-      const amount = spokenAmount.format(Math.abs(entry.balance) / 100);
-      const balance = entry.balance > 0 ? `के ${amount} रुपये बाकी हैं।` :
-        entry.balance < 0 ? `के ${amount} रुपये अग्रिम हैं।` : "का हिसाब बराबर है।";
-      const englishBalance = entry.balance > 0 ? `${amount} rupees are outstanding.` :
-        entry.balance < 0 ? `${amount} rupees were paid in advance.` : "The balance is settled.";
-      reply = show("entrySaved", entry,
-        data.transcript, kind, `बही में दर्ज हो गया। ${customerName(hindi, "hi", entry.customer)} ${balance}`,
-        `Saved ${spokenAmount.format(entry.paise / 100)} rupees for ${entry.customer}. ${englishBalance}`,
+      // "… le gaya, par 200 hi diye": the bill and the part payment were both saved; say what is still due.
+      const partPayment = data.result.payment;
+      const paidEntry = partPayment ? entries.find(({ id }) => id === partPayment.entry_id) : null;
+      const due = paidEntry ? paidEntry.balance : entry.balance;
+      const amount = spokenAmount.format(Math.abs(due) / 100);
+      const balance = due > 0 ? `के ${amount} रुपये बाकी हैं।` :
+        due < 0 ? `के ${amount} रुपये अग्रिम हैं।` : "का हिसाब बराबर है।";
+      const englishBalance = due > 0 ? `${amount} rupees are outstanding.` :
+        due < 0 ? `${amount} rupees were paid in advance.` : "The balance is settled.";
+      const paid = partPayment ? spokenAmount.format(partPayment.paise / 100) : "";
+      reply = show("entrySaved", { ...entry, balance: due },
+        data.transcript, kind,
+        `बही में दर्ज हो गया। ${paid ? `${paid} रुपये जमा हुए। ` : ""}${customerName(hindi, "hi", entry.customer)} ${balance}`,
+        `Saved ${spokenAmount.format(entry.paise / 100)} rupees for ${entry.customer}. ${paid ? `${paid} rupees paid now. ` : ""}${englishBalance}`,
         entry.recordings?.[0]?.id ?? null);
     } else if (kind === "saved") {
       reply = show("previouslySaved", {}, data.transcript, "ok");
@@ -481,7 +491,10 @@ export async function toggleConversation(preferredLanguage = "hi") {
   }
 }
 
-window.addEventListener("pagehide", stopConversation);
+window.addEventListener("pagehide", () => {
+  stopConversation();
+  stopRecordingPlayback();
+});
 
 export async function connectLedger() {
   phase = "loading";

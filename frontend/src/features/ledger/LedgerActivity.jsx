@@ -25,10 +25,16 @@ function EntryItems({ items }) {
   const { language, t } = useLanguage();
   if (!items?.length) return null;
   return (
-    <details>
+    <details className="entry-items">
       <summary>{t("showItems")}</summary>
       <ul className="entry-lines">
-        {items.map((line, index) => <li key={index}>{lineName(t, language, line.name)} {lineDetail(t, language, line)} · {money(language, line.paise)}</li>)}
+        {items.map((line, index) => (
+          <li key={index}>
+            <span className="entry-line-name">{lineName(t, language, line.name)}</span>
+            <span className="entry-line-detail">{lineDetail(t, language, line)}</span>
+            <span className="entry-line-amount">{money(language, line.paise)}</span>
+          </li>
+        ))}
       </ul>
     </details>
   );
@@ -43,7 +49,7 @@ export default function LedgerActivity({ balances, entries, visible, offline, ph
     customer, customerName(t, language, customer),
   ].some((name) => name.normalize("NFKC").toLowerCase().includes(term))) : [];
   const canRemove = ["idle", "generatingReply", "speaking"].includes(phase);
-  const actionError = ["removeFailed", "playbackFailed"].includes(commandError?.messageKey) ? commandError : null;
+  const actionError = ["removeFailed", "playbackFailed", "recordingUnavailable"].includes(commandError?.messageKey) ? commandError : null;
   return (
     <section className="ledger" aria-labelledby="workspace-heading">
       {!visible ? <p className="ledger-status" role="status">{t(offline ? "ledgerUnavailable" : "loadingLedger")}</p> : null}
@@ -93,7 +99,6 @@ export default function LedgerActivity({ balances, entries, visible, offline, ph
                       count && itemCount(t, language, count),
                       removed ? t("removed") : !cash && t("entryBalance", { balance: balanceText(t, language, entry.balance) }),
                     ].filter(Boolean).join(" · ")}</small>
-                    <EntryItems items={items} />
                   </div>
                   <strong className="entry-amount" data-kind={entry.kind}>{{ credit: "+", payment: "−" }[entry.kind] ?? ""}{money(language, entry.paise)}</strong>
                   <span className="entry-kind" data-kind={entry.kind}>{kindLabel(t, entry.kind)}</span>
@@ -108,6 +113,7 @@ export default function LedgerActivity({ balances, entries, visible, offline, ph
                         onClick={() => void removeEntry(entry, t, language)}>{t("remove")}</button>
                     )}
                   </div>
+                  <EntryItems items={items} />
                 </li>
               );
             })}

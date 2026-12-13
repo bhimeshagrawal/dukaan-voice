@@ -162,7 +162,7 @@
   "needAccount": "নতুন? অ্যাকাউন্ট তৈরি করুন",
   "alreadyHaveAccount": "অ্যাকাউন্ট আছে? সাইন ইন করুন",
   "invalidUsername": "৩–৩২ অক্ষর দিন: A–Z, সংখ্যা, বিন্দু, হাইফেন বা আন্ডারস্কোর।",
-  "invalidPassword": "১৫–১২৮ অক্ষর দিন।",
+  "invalidPassword": "একটি বৈধ পাসওয়ার্ড দিন।",
   "invalidCredentials": "ব্যবহারকারীর নাম বা পাসওয়ার্ড ভুল।",
   "usernameTaken": "এই নামটি আগেই ব্যবহৃত হয়েছে।",
   "invalidLanguage": "উপলব্ধ ভাষা বেছে নিন।",

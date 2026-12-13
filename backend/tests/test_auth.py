@@ -15,12 +15,11 @@ LEGACY = "a" * 32
 
 
 class CredentialTests(unittest.TestCase):
-    def test_signup_keeps_password_bounds_and_signin_can_check_older_passwords(self):
+    def test_signup_and_signin_accept_short_and_long_passwords(self):
         for password in ("a", "अ" * 129):
             with self.subTest(length=len(password)):
                 payload = {"username": "Ramesh", "password": password}
-                with self.assertRaisesRegex(auth.AuthError, "invalidPassword"):
-                    auth.credentials(payload, signup=True)
+                self.assertEqual(auth.credentials(payload, signup=True), ("Ramesh", password.encode("utf-8")))
                 self.assertEqual(auth.credentials(payload, signup=False), ("Ramesh", password.encode("utf-8")))
 
     def test_empty_passwords_are_rejected(self):

@@ -96,7 +96,8 @@ NUMBER_UNITS = {"sau": 100, "सौ": 100, "hazaar": 1000, "hazar": 1000, "ह�
 _WORDS = "|".join(sorted(map(re.escape, {**QUANTITY_WORDS, **NUMBER_WORDS}), key=len, reverse=True))
 _UNITS = "|".join(map(re.escape, NUMBER_UNITS))
 # A rupee figure as digits or words: "60", "saath", "dedh sau", "do hazaar".
-NUMBER = rf"(?:\d+(?:\.\d+)?|(?:(?:{_WORDS}) )?(?:{_UNITS})|(?:{_WORDS}))"
+# "140", "saath", "dedh sau", "ek sau chalis", "do hazaar paanch sau": digits or a number phrase.
+NUMBER = rf"(?:\d+(?:\.\d+)?|(?:(?:{_WORDS}) )?(?:{_UNITS})(?: (?:{_WORDS}) (?:{_UNITS}))?(?: (?:{_WORDS}))?|(?:{_WORDS}))"
 
 
 def parse_number(text):
@@ -109,6 +110,9 @@ def parse_number(text):
     if words and words[-1] in NUMBER_UNITS:
         count = {**QUANTITY_WORDS, **NUMBER_WORDS}.get(words[0], 1) if len(words) == 2 else 1 if len(words) == 1 else None
         return None if count is None else Fraction(count) * NUMBER_UNITS[words[-1]]
+    if 2 <= len(words) <= 5 and any(word in NUMBER_UNITS for word in words):
+        values = compound_numbers(words)  # "ek sau chalis" -> 140
+        return max(values) if values else None
     return None
 
 RUPEES = r"(?:rs\.?|₹|rupaye|rupay|rupees?|रुपये|रुपए|रुपया|रुपीस|रुपीज़|रुपीज|रूपीस)"
@@ -273,8 +277,11 @@ NOT_A_NAME = re.compile(
 
 
 def plausible_name(name):
-    """An item name never contains rupee, unit or rate words; if it does, the sentence was misread."""
-    return bool(name) and not NOT_A_NAME.search(number_key(name)) and not re.search(r"\d", number_key(name))
+    """An item name never contains rupee, unit, rate or number words; if it does, the sentence was misread."""
+    text = number_key(name)
+    if not text or NOT_A_NAME.search(text) or re.search(r"\d", text):
+        return False
+    return not any(word in NUMBER_UNITS or number_word_value(word) is not None for word in text.casefold().split())
 
 
 def new_line(name, quantity=None, unit=None, unit_paise=None, price_unit=None, line_paise=None):

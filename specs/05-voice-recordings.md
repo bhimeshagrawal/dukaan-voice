@@ -114,7 +114,7 @@ CREATE TABLE customer_links (
 |---|---|
 | `POST /api/command` | Accepts an optional `clip: {data: <base64>, mime}` next to `audio`. The payload limit rises to 2 MB. The response adds `commandId`. |
 | `GET /api/ledger` | Each entry adds `recordings: [{id, transcript, state, createdAt}]`. Adds `review: {count, items: [{id, transcript, error, createdAt, retryable, hasAudio}]}` (latest 20). |
-| `GET /api/recordings/<id>` | Returns the audio bytes with the stored MIME type. Scoped (REC-17). The browser fetches it into a blob URL, because `<audio>` can't send the ledger headers. |
+| `GET /api/recordings/<id>` | Returns the audio bytes with the stored MIME type. Scoped (REC-17). The browser starts an audio context on the Play tap, then fetches the bytes with the ledger headers and decodes them for playback. |
 | `POST /api/recordings/<id>/retry` | Retries a failed command (REC-9). Returns the same shape as `/api/command`. |
 | `POST /api/recordings/<id>/dismiss` | Marks it reviewed (REC-11). |
 | `POST /api/recordings/<id>/delete` | Deletes the audio, keeps the command (REC-16). |

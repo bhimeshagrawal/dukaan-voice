@@ -179,7 +179,7 @@ def bill_share_number(conn, scope, entry_id, phone):
 
 def get_draft(conn, scope):
     row = conn.execute(
-        "SELECT id, kind, customer, paise, correcting, items, pricing, rate_unit, command_ids, target_id, phone, share_after "
+        "SELECT id, kind, customer, paise, correcting, items, pricing, rate_unit, command_ids, target_id, phone, share_after, pay_after "
         "FROM drafts WHERE scope=?", (scope,),
     ).fetchone()
     if not row:
@@ -337,6 +337,15 @@ def apply_command(conn, scope, draft, intent, customer, value):
     the recording instead of saying yes). A bill waiting for an unknown rate still asks for it first."""
     if draft and draft["kind"] == "phone":
         return phone_reply(conn, scope, draft, intent, value)
+    if intent == "then_pay":
+        if draft:
+            raise UserError("Finish or cancel the pending entry first, then ask again.")
+        result = apply_command(conn, scope, None, value["intent"], value["customer"], value["value"])
+        if result.get("kind") == "saved":
+            return record_part_payment(conn, scope, result, value["paid"])
+        if get_draft(conn, scope):  # a bill waiting for a rate: take the payment once it's saved
+            conn.execute("UPDATE drafts SET pay_after=? WHERE scope=?", (value["paid"], scope))
+        return result
     if intent == "then_share":
         if draft:
             raise UserError("Finish or cancel the pending entry first, then ask again.")
@@ -361,12 +370,30 @@ def apply_command(conn, scope, draft, intent, customer, value):
     if auto_save() and result.get("kind") == "readback" and pending and not pending["correcting"] \
             and pending.get("pricing") is None:
         saved = {**run_command(conn, scope, pending, "yes", None, None), "auto": True}
-        if pending.get("share_after") and saved.get("kind") == "saved":
-            return then_share(conn, scope, saved)
-        return saved
-    if result.get("kind") == "saved" and draft and draft.get("share_after"):
-        return then_share(conn, scope, result)
+        return finish_saved(conn, scope, pending, saved)
+    if result.get("kind") == "saved" and draft:
+        return finish_saved(conn, scope, draft, result)
     return result
+
+
+def finish_saved(conn, scope, draft, saved):
+    """What the shopkeeper asked for along with the bill: a part payment, then sharing it."""
+    if saved.get("kind") != "saved":
+        return saved
+    if draft.get("pay_after"):
+        saved = record_part_payment(conn, scope, saved, draft["pay_after"])
+    if draft.get("share_after"):
+        return then_share(conn, scope, saved)
+    return saved
+
+
+def record_part_payment(conn, scope, saved, paise):
+    """ "… le gaya, par 200 hi diye": save the payment for the same customer right after the bill."""
+    bill = conn.execute("SELECT customer FROM entries WHERE scope=? AND id=?", (scope, saved["entry_id"])).fetchone()
+    if not bill or customer_key(bill["customer"]) == customer_key(bills.WALK_IN):
+        return saved
+    payment = save_entry(conn, scope, {"id": uuid.uuid4().hex, "kind": "payment", "customer": bill["customer"], "paise": paise})
+    return {**saved, "payment": {"entry_id": payment["entry_id"], "paise": paise}}
 
 
 def then_share(conn, scope, saved):

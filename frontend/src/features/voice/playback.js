@@ -73,7 +73,7 @@ export async function playAudio(context, bytes, signal, onStart) {
         source.connect(context.destination);
         source.start();
         started = true;
-        onStart();
+        onStart?.();
       } catch (error) {
         cleanUp();
         reject(error);

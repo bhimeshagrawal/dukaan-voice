@@ -5,6 +5,7 @@ import { requestAccount } from "./features/auth/accountApi.js";
 import LandingPage from "./landing/LandingPage.jsx";
 import { LanguageProvider, useLanguage } from "./i18n/LanguageProvider.jsx";
 import "./styles.css";
+import "./glass.css";
 
 const root = createRoot(document.getElementById("root"));
 const workspace = /^\/(ledger|voice|rates)\/?$/.test(window.location.pathname);

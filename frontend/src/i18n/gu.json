@@ -162,7 +162,7 @@
   "needAccount": "નવા છો? ખાતું બનાવો",
   "alreadyHaveAccount": "ખાતું છે? સાઇન ઇન કરો",
   "invalidUsername": "3–32 અક્ષર વાપરો: A–Z, અંક, બિંદુ, હાઇફન અથવા અંડરસ્કોર।",
-  "invalidPassword": "15–128 અક્ષર વાપરો।",
+  "invalidPassword": "માન્ય પાસવર્ડ દાખલ કરો.",
   "invalidCredentials": "વપરાશકર્તાનું નામ અથવા પાસવર્ડ ખોટો છે।",
   "usernameTaken": "આ નામ પહેલેથી વપરાય છે।",
   "invalidLanguage": "ઉપલબ્ધ ભાષા પસંદ કરો।",

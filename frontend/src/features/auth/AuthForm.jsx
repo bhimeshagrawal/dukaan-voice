@@ -38,9 +38,7 @@ export default function AuthForm({ onAuthenticated }) {
             {signup && <small id="username-hint">{t("invalidUsername")}</small>}
             <label htmlFor="password">{t("password")}</label>
             <input key={heading} id="password" name="password" type="password"
-              autoComplete={signup ? "new-password" : "current-password"} required readOnly={pending}
-              aria-describedby={signup ? "password-hint" : undefined} />
-            {signup && <small id="password-hint">{t("invalidPassword")}</small>}
+              autoComplete={signup ? "new-password" : "current-password"} required readOnly={pending} />
             <label htmlFor="account-language">{t("language")}</label>
             <LanguagePicker id="account-language" disabled={pending} />
             {error && <p className="account-error" role="alert">{t(error)}</p>}

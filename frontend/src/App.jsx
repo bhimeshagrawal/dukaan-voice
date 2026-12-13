@@ -69,18 +69,7 @@ export default function App({ account }) {
 
   return (
     <div className="workspace-shell">
-      <AppHeader connection={connection} accountId={id} navigation={(
-        <nav className="workspace-nav" aria-label={t("mainNav")}>
-          {screens.map((tab) => (
-            <a key={tab.path} href={tab.path} aria-current={screen === tab ? "page" : undefined}
-              onClick={(event) => navigate(event, tab)}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
-                strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={tab.icon} /></svg>
-              {t(tab.label)}
-            </a>
-          ))}
-        </nav>
-      )} />
+      <AppHeader connection={connection} accountId={id} />
       <main className={voice ? "workspace workspace--voice" : "workspace"}>
         {!voice && pageHeading}
         <div className="voice-screen" hidden={!voice}>
@@ -92,6 +81,16 @@ export default function App({ account }) {
         </div>
         {screen.path === "/rates" && <ItemRates prices={prices} visible={visible} offline={phase === "offline"} />}
       </main>
+      <nav className="workspace-nav" aria-label={t("mainNav")}>
+        {screens.map((tab) => (
+          <a key={tab.path} href={tab.path} aria-current={screen === tab ? "page" : undefined}
+            onClick={(event) => navigate(event, tab)}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={tab.icon} /></svg>
+            {t(tab.label)}
+          </a>
+        ))}
+      </nav>
       <div className="toast-region" aria-live="polite" aria-atomic="true">
         {state.savedEntry && <EntryToast key={state.savedEntry.id} entry={state.savedEntry} phase={phase} />}
       </div>

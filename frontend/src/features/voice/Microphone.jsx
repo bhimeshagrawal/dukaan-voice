@@ -1,35 +1,22 @@
 import { useLanguage } from "../../i18n/LanguageProvider.jsx";
-
-const motion = {
-  opening: "working",
-  recording: "listening",
-  preparing: "working",
-  processing: "working",
-  generatingReply: "working",
-  speaking: "speaking",
-  savingEntry: "working",
-};
+import VoiceOrb from "./VoiceOrb.jsx";
 
 export default function Microphone({ active, phase, busy, hasDraft, onToggle }) {
   const { t } = useLanguage();
-  const label = phase === "recording" ? "tapToFinish" : active ? "stop" : hasDraft ? "tapToReply" : "tapToSpeak";
+  const listening = phase === "recording";
+  const label = listening ? "tapToFinish" : active ? "stop" : hasDraft ? "tapToReply" : "tapToSpeak";
   return (
     <div className="live-controls">
       <button
         id="mic"
         className="mic"
         data-phase={phase}
-        data-motion={motion[phase]}
         type="button"
         aria-describedby="instruction"
         disabled={busy && !active}
         onClick={onToggle}
       >
-        <span className="mic-orb" aria-hidden="true">
-          <span className="mic-ring" />
-          <span className="mic-ring" />
-          <span className="mic-surface" />
-        </span>
+        <VoiceOrb animating={busy} />
         {active ? (
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <rect x="6" y="6" width="12" height="12" rx="2" />
