@@ -162,7 +162,7 @@
   "needAccount": "ਨਵੇਂ ਹੋ? ਖਾਤਾ ਬਣਾਓ",
   "alreadyHaveAccount": "ਖਾਤਾ ਹੈ? ਸਾਈਨ ਇਨ ਕਰੋ",
   "invalidUsername": "3–32 ਅੱਖਰ ਵਰਤੋ: A–Z, ਅੰਕ, ਬਿੰਦੀ, ਹਾਈਫਨ ਜਾਂ ਅੰਡਰਸਕੋਰ।",
-  "invalidPassword": "15–128 ਅੱਖਰ ਵਰਤੋ।",
+  "invalidPassword": "ਇੱਕ ਵੈਧ ਪਾਸਵਰਡ ਦਰਜ ਕਰੋ।",
   "invalidCredentials": "ਵਰਤੋਂਕਾਰ ਨਾਂ ਜਾਂ ਪਾਸਵਰਡ ਗ਼ਲਤ ਹੈ।",
   "usernameTaken": "ਇਹ ਨਾਂ ਪਹਿਲਾਂ ਹੀ ਵਰਤਿਆ ਜਾ ਰਿਹਾ ਹੈ।",
   "invalidLanguage": "ਉਪਲਬਧ ਭਾਸ਼ਾ ਚੁਣੋ।",

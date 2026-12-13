@@ -163,7 +163,7 @@
   "needAccount": "नव छी? खाता खोलू",
   "alreadyHaveAccount": "खाता अछि? साइन इन करू",
   "invalidUsername": "३–३२ चिह्न राखू: A–Z, अंक, बिन्दु, हाइफन वा अंडरस्कोर।",
-  "invalidPassword": "१५–१२८ चिह्न राखू।",
+  "invalidPassword": "मान्य पासवर्ड दर्ज करू।",
   "invalidCredentials": "प्रयोगकर्ता नाम वा पासवर्ड गलत अछि।",
   "usernameTaken": "ई नाम पहिनहिं उपयोग मे अछि।",
   "invalidLanguage": "उपलब्ध भाषा चुनू।",

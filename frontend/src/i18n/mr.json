@@ -162,7 +162,7 @@
   "needAccount": "नवीन आहात? खाते तयार करा",
   "alreadyHaveAccount": "खाते आहे? साइन इन करा",
   "invalidUsername": "३–३२ चिन्हे वापरा: A–Z, अंक, बिंदू, हायफन किंवा अंडरस्कोर.",
-  "invalidPassword": "१५–१२८ चिन्हे वापरा.",
+  "invalidPassword": "वैध पासवर्ड प्रविष्ट करा.",
   "invalidCredentials": "वापरकर्तानाव किंवा पासवर्ड चुकीचा आहे.",
   "usernameTaken": "हे वापरकर्तानाव आधीच वापरात आहे.",
   "invalidLanguage": "उपलब्ध भाषा निवडा.",

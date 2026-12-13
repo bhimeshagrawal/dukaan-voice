@@ -202,32 +202,36 @@ function adoptLedger(data) {
   if (sharedEntryId) savedEntry = entries.find(({ id, removed_at }) => id === sharedEntryId && !removed_at) ?? null;
 }
 
-// Replay a saved voice command (spec 05). Tapping the same one again stops it.
+function stopRecordingPlayback() {
+  if (!playing) return;
+  const { stop, context } = playing;
+  playing = null;
+  stop.abort();
+  if (context) void context.close().catch(() => {});
+  publish();
+}
+
 export async function playRecording(id) {
   const same = playing?.id === id;
-  if (playing) {
-    playing.audio.pause();
-    URL.revokeObjectURL(playing.url);
-    playing = null;
-    publish();
-  }
+  stopRecordingPlayback();
   if (same) return;
+
+  const playback = { id, stop: new AbortController(), context: null };
+  const { signal } = playback.stop;
+  playing = playback;
+  if (["playbackFailed", "recordingUnavailable"].includes(commandError?.messageKey)) commandError = null;
   try {
-    const url = URL.createObjectURL(await requestRecording(id));
-    const audio = new Audio(url);
-    playing = { id, audio, url };
-    audio.onended = () => {
-      if (playing?.id !== id) return;
-      URL.revokeObjectURL(url);
-      playing = null;
-      publish();
-    };
+    // Resume during the tap, before waiting for the authenticated download.
+    const context = playback.context = new AudioContext();
+    const ready = context.resume();
     publish();
-    await audio.play();
+    const [, bytes] = await Promise.all([ready, requestRecording(id, signal)]);
+    if (signal.aborted) return;
+    if (!await playAudio(context, bytes, signal) && !signal.aborted) showError("playbackFailed");
   } catch (error) {
-    playing = null;
-    showError("playbackFailed", error);
-    publish();
+    if (!signal.aborted) showError("playbackFailed", error);
+  } finally {
+    if (playing === playback) stopRecordingPlayback();
   }
 }
 
@@ -483,7 +487,10 @@ export async function toggleConversation(preferredLanguage = "hi") {
   }
 }
 
-window.addEventListener("pagehide", stopConversation);
+window.addEventListener("pagehide", () => {
+  stopConversation();
+  stopRecordingPlayback();
+});
 
 export async function connectLedger() {
   phase = "loading";

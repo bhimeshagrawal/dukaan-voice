@@ -40,12 +40,14 @@ export async function requestLedger(path, { payload, timeout = 8_000 } = {}) {
   return data;
 }
 
-// Fetch saved audio with the active account ID before playing it from a blob URL.
-export async function requestRecording(id) {
-  const response = await fetch(`/api/recordings/${id}`, { headers: ledgerHeaders(), signal: AbortSignal.timeout(15_000) });
+export async function requestRecording(id, signal) {
+  const response = await fetch(`/api/recordings/${id}`, {
+    headers: ledgerHeaders(),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+  });
   checkSession(response);
   if (!response.ok) throw uiError("recordingUnavailable");
-  return response.blob();
+  return response.arrayBuffer();
 }
 
 export async function requestSpeech(text, voice, signal) {

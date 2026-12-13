@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { requestAccount } from "../features/auth/accountApi.js";
 import { LanguagePicker, useLanguage } from "../i18n/LanguageProvider.jsx";
 
-export default function AppHeader({ connection = "ready", accountId, showLanguage = true, navigation }) {
+export default function AppHeader({ connection = "ready", accountId, showLanguage = true }) {
   const { t, savingLanguage } = useLanguage();
   const profile = useRef(null);
   const profileButton = useRef(null);
@@ -35,13 +35,12 @@ export default function AppHeader({ connection = "ready", accountId, showLanguag
   }
 
   return (
-    <header className={navigation ? "app-bar app-bar--workspace" : "app-bar"}>
-      <div className={`app-bar-content${navigation ? " app-bar-content--workspace" : ""}`}>
+    <header className="app-bar">
+      <div className="app-bar-content">
         <a className="brand" href="/" aria-label={t("home")}>
           <img className="brand-icon" src="/dukaan-voice-icon.png" alt="" width="40" height="40" />
           DukaanVoice
         </a>
-        {navigation}
         <div className="app-bar-actions">
           {connection !== "ready" && (
             <span className="connection-status" data-state={connection} role="status">{t(connection)}</span>

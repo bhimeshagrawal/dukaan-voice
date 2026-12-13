@@ -43,7 +43,7 @@ export default function LedgerActivity({ balances, entries, visible, offline, ph
     customer, customerName(t, language, customer),
   ].some((name) => name.normalize("NFKC").toLowerCase().includes(term))) : [];
   const canRemove = ["idle", "generatingReply", "speaking"].includes(phase);
-  const actionError = ["removeFailed", "playbackFailed"].includes(commandError?.messageKey) ? commandError : null;
+  const actionError = ["removeFailed", "playbackFailed", "recordingUnavailable"].includes(commandError?.messageKey) ? commandError : null;
   return (
     <section className="ledger" aria-labelledby="workspace-heading">
       {!visible ? <p className="ledger-status" role="status">{t(offline ? "ledgerUnavailable" : "loadingLedger")}</p> : null}

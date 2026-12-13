@@ -178,7 +178,7 @@
   "needAccount": "New here? Create an account",
   "alreadyHaveAccount": "Already have an account? Sign in",
   "invalidUsername": "Use 3–32 letters (A–Z), numbers, dots, hyphens, or underscores.",
-  "invalidPassword": "Use 15–128 characters.",
+  "invalidPassword": "Enter a valid password.",
   "invalidCredentials": "The username or password is incorrect.",
   "usernameTaken": "That username is already taken.",
   "invalidLanguage": "Choose a supported language.",
