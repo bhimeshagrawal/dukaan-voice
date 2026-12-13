@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { useLanguage, VoiceExample } from "../../i18n/LanguageProvider.jsx";
+import BillShare from "../ledger/BillShare.jsx";
 import { balanceText, commandMessage, customerName, lineDetail, lineName, money } from "../ledger/format.js";
 import { connectLedger, playRecording, submitTypedAction, toggleConversation } from "../ledger/ledgerStore.js";
 import Microphone from "./Microphone.jsx";
@@ -111,6 +112,8 @@ export default function VoiceCommand({ heading, state, visible, busy }) {
   const { language, t } = useLanguage();
   const { phase, draft, conversationActive, speakerWarning, response, commandError } = state;
   const inlineResponse = response?.kind === "saved" ? null : response;
+  const savedBill = response?.kind === "saved" ? state.entries.find(({ id, kind, removed_at }) =>
+    id === response.values.id && !removed_at && ["credit", "cash_sale"].includes(kind)) : null;
   const offline = phase === "offline";
   const panel = useRef(null);
   const restoreFocus = useRef(false);
@@ -118,7 +121,7 @@ export default function VoiceCommand({ heading, state, visible, busy }) {
   const instruction = activePhases.has(phase) ? t(phase) : showSpeakerWarning ? t("speakerWarning") :
     draft?.pricingItem ? t("sayRate", { item: lineName(t, language, draft.pricingItem) }) :
       t(draft ? "replyToDraft" : "sayCommand");
-  const showExample = phase === "idle" && !draft && !showSpeakerWarning && !inlineResponse && !commandError;
+  const showExample = phase === "idle" && !draft && !showSpeakerWarning && !inlineResponse && !commandError && !savedBill;
   const actionAvailable = phase === "idle" || phase === "generatingReply" || phase === "speaking";
   const micUnavailable = ["micPermission", "unsupportedMicrophone", "micFailed"].includes(commandError?.messageKey);
 
@@ -145,9 +148,16 @@ export default function VoiceCommand({ heading, state, visible, busy }) {
         </p>
         {showExample ? <p className="command-example"><VoiceExample /></p> : null}
         <CommandResponse result={inlineResponse} draft={draft} playingId={state.playingId} />
+        {savedBill && <div>
+          <div className="entry-actions">
+            {response.recordingId && <PlayButton id={response.recordingId} playingId={state.playingId} />}
+            <BillShare entry={savedBill} />
+          </div>
+          <small className="share-hint">{t("voiceShareHint", { customer: customerName(t, language, savedBill.customer) })}</small>
+        </div>}
         {visible && draft && <div className="draft-actions">
-          {!draft.pricingItem && !draft.correcting && <button className="action" type="button" disabled={!actionAvailable}
-            onClick={() => void submitTypedAction("/api/draft/decision", { draftId: draft.id, decision: "yes" })}>{t("saveEntry")}</button>}
+          {draft.kind !== "phone" && !draft.pricingItem && !draft.correcting && <button className="action" type="button" disabled={!actionAvailable}
+            onClick={() => void submitTypedAction("/api/draft/decision", { draftId: draft.id, decision: "yes" }, language)}>{t("saveEntry")}</button>}
           <button className="action action--quiet" type="button" disabled={!actionAvailable}
             onClick={() => void submitTypedAction("/api/draft/decision", { draftId: draft.id, decision: "cancel" })}>{t("discardDraft")}</button>
         </div>}

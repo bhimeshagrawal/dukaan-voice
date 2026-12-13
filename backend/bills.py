@@ -104,8 +104,8 @@ def parse_number(text):
     words = number_key(text.casefold()).split()
     if len(words) == 1 and re.fullmatch(r"\d+(?:\.\d+)?", words[0]):
         return Fraction(words[0])
-    if len(words) == 1 and (words[0] in NUMBER_WORDS or words[0] in QUANTITY_WORDS):
-        return Fraction(NUMBER_WORDS.get(words[0], QUANTITY_WORDS.get(words[0])))
+    if len(words) == 1 and number_word_value(words[0]) is not None:
+        return Fraction(number_word_value(words[0]))
     if words and words[-1] in NUMBER_UNITS:
         count = {**QUANTITY_WORDS, **NUMBER_WORDS}.get(words[0], 1) if len(words) == 2 else 1 if len(words) == 1 else None
         return None if count is None else Fraction(count) * NUMBER_UNITS[words[-1]]
@@ -604,8 +604,8 @@ def compound_numbers(tokens):
         value = None
         if re.fullmatch(r"\d+(?:\.\d+)?", word):
             value = Fraction(word)
-        elif word in QUANTITY_WORDS or word in NUMBER_WORDS:
-            value = Fraction(QUANTITY_WORDS.get(word, NUMBER_WORDS.get(word)))
+        elif number_word_value(word) is not None:
+            value = Fraction(number_word_value(word))
         if value is not None:
             current += value + (Fraction(1, 2) if half else 0)
             half, active = False, True
@@ -629,7 +629,7 @@ def spoken_numbers(transcript):
     numbers = {Fraction(n.replace(",", "")) for n in re.findall(r"\d+(?:,\d+)*(?:\.\d+)?", text)}
     tokens = re.findall(r"[^\s,.!?।]+", text)
     for i, token in enumerate(tokens):
-        value = QUANTITY_WORDS.get(token, NUMBER_WORDS.get(token))
+        value = number_word_value(token)
         if value is not None:
             numbers.add(Fraction(value))
         if token in PAAV_WORDS:
@@ -712,3 +712,69 @@ def strip_quantity(text):
     """'2 kilo chawal' -> 'chawal'. Models sometimes copy the quantity into the item name."""
     stripped = LEADING_QUANTITY.sub("", number_key(" ".join(text.split())), count=1).strip()
     return stripped or text
+
+
+# --- Phone numbers spoken aloud (voice WhatsApp sharing) -----------------------------------
+
+ZERO_WORDS = {"zero", "sunya", "shunya", "shoonya", "शून्य", "जीरो", "ज़ीरो", "सुन्ना"}
+REPEAT_WORDS = {"double": 2, "डबल": 2, "triple": 3, "ट्रिपल": 3}
+
+
+def spoken_phone(text):
+    """Digits of a phone number said aloud: "98765 43210", "नौ आठ सात छह पाँच…", "अट्ठानवे सत्तासी…",
+    "double five". Returns the digit string (with a leading + if said), or None if it isn't a number."""
+    tokens = re.findall(r"[^\s,.\-()]+", number_key(unicodedata.normalize("NFC", text)).casefold())
+    digits, repeat, plus = "", 1, False
+    for token in tokens:
+        if token in REPEAT_WORDS:
+            repeat = REPEAT_WORDS[token]
+            continue
+        if token in {"plus", "प्लस"}:
+            plus = not digits
+            continue
+        if token.startswith("+") and token[1:].isdigit():
+            plus, token = not digits, token[1:]
+        if token.isdigit():
+            part = token * repeat if len(token) == 1 else token
+        elif token in ZERO_WORDS:
+            part = "0" * repeat
+        else:
+            value = number_word_value(token)
+            if value is None or Fraction(value).denominator != 1 or not 1 <= value <= 99:
+                continue  # filler words like "mera", "number", "hai"
+            part = str(int(value)) * repeat if value < 10 else str(int(value))
+        digits += part
+        repeat = 1
+    if not 7 <= len(digits) <= 15:
+        return None
+    return ("+" if plus else "") + digits
+
+
+# --- Hindi number words, matched loosely ------------------------------------------------
+# Speech-to-text spells the same number several ways: तिरसठ/तिरेसठ (63), सत्तानवे/सत्तानबे (97),
+# चौंसठ/चौसठ (64), अट्ठानवे/अठानवे (98). Compare a simplified form instead of listing every spelling.
+_SIMPLIFY = (("ं", ""), ("ँ", ""), ("़", ""), ("ट्ठ", "ठ"), ("त्त", "त"), ("क्क", "क"), ("च्च", "च"),
+             ("ब्ब", "ब"), ("प्प", "प"), ("न्न", "न"), ("ड्ड", "ड"), ("्ह", "ह"), ("ेह", "ह"), ("हत", "त"), ("तिरे", "तिर"), ("छिय", "छि"),
+             ("छिह", "छि"))
+
+
+def numeral_key(word):
+    word = unicodedata.normalize("NFD", word)
+    for old, new in _SIMPLIFY:
+        word = word.replace(unicodedata.normalize("NFD", old), new)
+    word = unicodedata.normalize("NFC", word)
+    return word[:-2] + "वे" if word.endswith("बे") else word
+
+
+_LOOSE = {}
+for _word, _value in {**QUANTITY_WORDS, **NUMBER_WORDS}.items():
+    if not _word.isascii() and Fraction(_value).denominator == 1:
+        _LOOSE.setdefault(numeral_key(_word), _value)
+
+
+def number_word_value(token):
+    """Value of a number word in any common spelling, or None."""
+    value = QUANTITY_WORDS.get(token, NUMBER_WORDS.get(token))
+    if value is None and not token.isascii():
+        value = _LOOSE.get(numeral_key(token))
+    return value

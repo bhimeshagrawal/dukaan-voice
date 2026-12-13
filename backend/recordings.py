@@ -73,7 +73,7 @@ def record(conn, scope, command_id, audio, mime, transcript, old_draft, new_draf
     if error:
         return
     ids = draft_commands(old_draft) + [command_id]
-    if new_draft:
+    if new_draft and not (result or {}).get("saved"):
         conn.execute("UPDATE drafts SET command_ids=? WHERE scope=?", (json.dumps(ids), scope))
     else:
         link_entry(conn, scope, old_draft, result, ids)
@@ -81,9 +81,11 @@ def record(conn, scope, command_id, audio, mime, transcript, old_draft, new_draf
 
 def link_entry(conn, scope, draft, result, command_ids=None):
     ids = draft_commands(draft) if command_ids is None else command_ids
-    if not ids or (result or {}).get("kind") != "saved":
+    result = result or {}
+    saved = result.get("saved") or result
+    if not ids or saved.get("kind") != "saved":
         return
-    entry_id = result.get("entry_id") or (draft or {}).get("id")
+    entry_id = saved.get("entry_id") or (draft or {}).get("id")
     if entry_id:
         conn.execute(
             f"UPDATE commands SET entry_id=? WHERE scope=? AND id IN ({','.join('?' * len(ids))})",

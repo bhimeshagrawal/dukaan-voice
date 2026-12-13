@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useLanguage } from "../../i18n/LanguageProvider.jsx";
 import { balanceText, commandMessage, customerName, formatEntryTime, itemCount, kindLabel, lineDetail, lineName, money } from "./format.js";
 import { PlayButton } from "../voice/VoiceCommand.jsx";
+import BillShare from "./BillShare.jsx";
 import { connectLedger, removeEntry } from "./ledgerStore.js";
 
 function EmptyLedger() {
@@ -97,10 +98,11 @@ export default function LedgerActivity({ balances, entries, visible, offline, ph
                   <strong className="entry-amount" data-kind={entry.kind}>{{ credit: "+", payment: "−" }[entry.kind] ?? ""}{money(language, entry.paise)}</strong>
                   <span className="entry-kind" data-kind={entry.kind}>{kindLabel(t, entry.kind)}</span>
                   <time className="entry-time" dateTime={entry.created_at}>{formatEntryTime(language, entry.created_at)}</time>
-                  <div className="entry-actions">
+                  <div className="entry-actions entry-row-actions">
                     {entry.recordings?.length ? (
                       <PlayButton id={entry.recordings[0].id} playingId={playingId} label="playRecording" />
                     ) : null}
+                    <BillShare entry={entry} />
                     {removed ? null : (
                       <button type="button" className="remove" disabled={!canRemove}
                         onClick={() => void removeEntry(entry, t, language)}>{t("remove")}</button>

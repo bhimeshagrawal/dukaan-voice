@@ -143,3 +143,62 @@ class AccountTests(unittest.TestCase):
                 status, result, _ = self.request("/api/auth/language", {"language": language}, token)
                 self.assertEqual((status, result["account"]["id"], result["account"]["language"]),
                                  (200, body["account"]["id"], language))
+
+    def test_bill_sharing_remembers_numbers_only_for_the_owning_shops_customer(self):
+        _, shop, cookie = self.signup("first-shop")
+        first = self.session_cookie(cookie)
+        _, other_shop, cookie = self.signup("second-shop")
+        second = self.session_cookie(cookie)
+        scope = auth.ledger_scope(shop["account"]["id"])
+        other_scope = auth.ledger_scope(other_shop["account"]["id"])
+        sale, next_sale, other_sale, walk_in, payment = (digit * 32 for digit in "12345")
+        now = datetime.now(timezone.utc).isoformat()
+        with app.database() as conn:
+            conn.executemany("""
+                INSERT INTO entries (id, scope, kind, customer, customer_key, paise, created_at)
+                VALUES (?, ?, ?, ?, ?, 500, ?)
+            """, [
+                (sale, scope, "credit", "Meera", "meera", now),
+                (next_sale, scope, "cash_sale", "MEERA", "meera", now),
+                (other_sale, other_scope, "credit", "Meera", "meera", now),
+                (walk_in, scope, "cash_sale", "Walk-in", "walk-in", now),
+                (payment, scope, "payment", "Meera", "meera", now),
+            ])
+
+        def share(entry_id, cookie, **payload):
+            return self.request(f"/api/entries/{entry_id}/whatsapp", payload, cookie)[:2]
+
+        missing = {"phone": None, "remember": True}
+        saved = {"phone": "12025550147", "remember": True}
+        self.assertEqual(share(sale, None)[0], 401)
+        self.assertEqual(share(sale, second)[0], 404)
+        self.assertEqual(share(sale, first), (200, missing))
+        self.assertEqual(share(sale, first, phone="123"), (400, {"errorKey": "invalidWhatsAppNumber"}))
+        self.assertEqual(share(sale, first, phone="+1 (202) 555-0147"), (200, saved))
+        self.assertEqual(share(sale, first, phone="+12025550147"), (200, saved))
+        self.assertEqual(share(next_sale, first), (200, saved))
+        self.assertEqual(share(next_sale, first, phone="+12025550148")[0], 409)
+        self.assertEqual(share(other_sale, second), (200, missing))
+        self.assertEqual(share(payment, first)[0], 404)
+        self.assertEqual(share(walk_in, first, phone="+12025550148"),
+                         (200, {"phone": "12025550148", "remember": False}))
+        self.assertEqual(share(walk_in, first), (200, {"phone": None, "remember": False}))
+        self.assertNotIn(saved["phone"], json.dumps(self.request("/api/ledger", cookie=first)[1]))
+        self.assertEqual(self.request(f"/api/entries/{sale}/remove", {}, first)[0], 200)
+        self.assertEqual(share(sale, first)[0], 404)
+        self.assertEqual(share(next_sale, first), (200, saved))
+
+
+class WhatsAppNumberTests(unittest.TestCase):
+    def test_accepts_local_and_explicit_international_numbers(self):
+        for value in ("98765 43210", "919876543210", "+91 (98765) 43210", "0091-98765-43210",
+                      "९८७६५४३२१०", "௯௮௭௬௫௪௩௨௧௦", "౯౮౭౬౫౪౩౨౧౦"):
+            with self.subTest(value=value):
+                self.assertEqual(app.whatsapp_number(value), "919876543210")
+        self.assertEqual(app.whatsapp_number("+1 (202) 555-0147"), "12025550147")
+
+    def test_rejects_bad_types_and_malformed_destinations(self):
+        for value in (None, 9876543210, "", "123", "++919876543210", "+0123456789",
+                      "+1234567890123456", "+12025550147?text=other", "⁹⁸⁷⁶⁵⁴³²¹⁰"):
+            with self.subTest(value=value), self.assertRaises(auth.AuthError):
+                app.whatsapp_number(value)

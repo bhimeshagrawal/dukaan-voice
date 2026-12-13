@@ -1,7 +1,7 @@
 import { playAudio, playBrowserSpeech } from "../voice/playback.js";
 import { clipPayload, encodeWav, recordTurn } from "../voice/recording.js";
 import { languages, translate, uiError } from "../../i18n/messages.js";
-import { commandMessage, customerName, itemCount, lineDetail, lineName } from "./format.js";
+import { billMessage, commandMessage, customerName, itemCount, lineDetail, lineName } from "./format.js";
 import { requestLedger, requestRecording, requestSpeech } from "./ledgerApi.js";
 
 const spokenAmount = new Intl.NumberFormat("hi-IN-u-nu-latn");
@@ -47,12 +47,19 @@ async function playReply(reply, session) {
   const language = session.language ?? session.preferredLanguage;
   const t = (key, values) => translate(language, key, values);
   let text = reply[language] ?? commandMessage(t, language, reply);
+  if (!reply[language] && reply.messageKey === "confirmWhatsAppNumber") {
+    text = t(reply.messageKey, {
+      customer: customerName(t, language, reply.values.customer),
+      phone: spokenDigits(reply.values.phone),
+    });
+  }
   if (!reply[language] && reply.items?.length) {
     const items = reply.items.length > 3 ? itemCount(t, language, reply.items.length) : reply.items.map(
       (line) => [lineName(t, language, line.name), lineDetail(t, language, line)].filter(Boolean).join(" "),
     ).join(", ");
     text = `${items}. ${text}`;
   }
+  if (reply.billWasSaved) text = `${t("entryAdded")}. ${text}`;
   function onStart() {
     if (conversation !== session) return;
     phase = "speaking";
@@ -110,7 +117,42 @@ function spokenBill() {
     `${draft.customer}: ${lines.map((line) => part(line, 1)).join(", ")}. Total ${total} rupees ${englishKind}. Is that correct?`];
 }
 
+// Digits one at a time, in two groups, so the shopkeeper can check every digit by ear.
+function spokenDigits(phone) {
+  const digits = String(phone).replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
+  return [digits.slice(0, 5), digits.slice(5)].filter(Boolean).map((group) => group.split("").join(" ")).join(", ");
+}
+
+// Voice WhatsApp sharing: open the customer's bill in the shopkeeper's WhatsApp, ready to send.
+function openWhatsApp(result, language, transcript = "", readAloud = false) {
+  const entry = entries.find(({ id, removed_at }) => id === result.entry_id && !removed_at);
+  if (!entry || !/^[1-9][0-9]{6,14}$/.test(result.phone)) {
+    return show("billShareUnavailable", {}, transcript, "error",
+      readAloud ? hindi("billShareUnavailable") : "");
+  }
+  const t = (key, values) => translate(language, key, values);
+  const url = new URL("https://wa.me");
+  url.pathname = result.phone;
+  url.searchParams.set("text", billMessage(t, language, entry, result.remember));
+  // Give the read-out a moment, then hand over to WhatsApp in this tab (no pop-up blocker).
+  setTimeout(() => {
+    if (entries.some(({ id, removed_at }) => id === entry.id && !removed_at)) window.location.assign(url.href);
+  }, 900);
+  return show("openingWhatsApp", { customer: entry.customer }, transcript, "share",
+    readAloud ? "WhatsApp खोल रहे हैं।" : "", "Opening WhatsApp.");
+}
+
 function showDraft(transcript = "", readAloud = false) {
+  if (draft.kind === "phone") {
+    if (!draft.phone) {
+      return show("askWhatsAppNumber", { customer: draft.customer }, transcript, "draft",
+        readAloud ? `${draft.customer} का WhatsApp नंबर बताइए।` : "", `What is ${draft.customer}'s WhatsApp number?`);
+    }
+    const digits = spokenDigits(draft.phone);
+    return show("confirmWhatsAppNumber", { customer: draft.customer, phone: draft.phone }, transcript, "draft",
+      readAloud ? `${draft.customer} का नंबर ${digits}। क्या यह सही है?` : "",
+      `${draft.customer}'s number is ${digits}. Is that correct?`);
+  }
   if (draft.kind === "rate") {
     const amount = spokenAmount.format(draft.paise / 100);
     return show("confirmRate", { item: draft.customer, paise: draft.paise, unit: draft.unit }, transcript, "draft",
@@ -156,6 +198,8 @@ function adoptLedger(data) {
   balances = data.balances;
   prices = data.prices ?? [];
   if (savedEntry && entries.some((entry) => entry.id === savedEntry.id && entry.removed_at)) savedEntry = null;
+  const sharedEntryId = data.result?.saved?.entry_id;
+  if (sharedEntryId) savedEntry = entries.find(({ id, removed_at }) => id === sharedEntryId && !removed_at) ?? null;
 }
 
 // Replay a saved voice command (spec 05). Tapping the same one again stops it.
@@ -207,7 +251,7 @@ export async function removeEntry(entry, t, language, confirm = true) {
   publish();
 }
 
-export async function submitTypedAction(path, payload) {
+export async function submitTypedAction(path, payload, language = "en") {
   if (phase === "generatingReply" || phase === "speaking") stopConversation();
   if (phase !== "idle") return false;
   phase = "savingEntry";
@@ -217,7 +261,13 @@ export async function submitTypedAction(path, payload) {
     const data = await requestLedger(path, { payload });
     adoptLedger(data);
     const { kind, entry_id: entryId } = data.result;
-    if (kind === "saved") {
+    if (draft) {
+      showDraft();
+    } else if (kind === "share") {
+      openWhatsApp(data.result, language);
+    } else if (kind === "phone_saved") {
+      show("whatsAppNumberUpdated", { customer: data.result.customer, phone: data.result.phone }, "", kind);
+    } else if (kind === "saved") {
       const entry = entries.find(({ id }) => id === entryId);
       if (entry && !entry.removed_at) {
         show(entry.kind === "cash_sale" ? "cashSaved" : "entrySaved", entry, "", kind, "", undefined,
@@ -264,6 +314,12 @@ async function submit(audio, session, clip = null) {
     const entry = kind === "saved" ? entries.find(({ id }) => id === entryId) : null;
     if (draft) {
       reply = showDraft(data.transcript, true);
+      if (reply && data.result.saved) reply.billWasSaved = true;
+    } else if (kind === "share") {
+      reply = openWhatsApp(data.result, session.preferredLanguage, data.transcript, true);
+    } else if (kind === "phone_saved") {
+      reply = show("whatsAppNumberUpdated", { customer: data.result.customer, phone: data.result.phone }, data.transcript,
+        kind, "नंबर सेव हो गया।", "Number saved.");
     } else if (kind === "rate_saved") {
       const { item, unit } = data.result;
       reply = show("rateSaved", { item, paise, unit }, data.transcript, kind,

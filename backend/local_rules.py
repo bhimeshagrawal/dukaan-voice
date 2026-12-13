@@ -261,11 +261,80 @@ REGIONAL_UNDO = {
 }
 
 
+BILL_WORDS = r"(?:bill|बिल|hisaab|hisab|हिसाब|invoice|parchi|पर्ची|raseed|रसीद)"
+WHATSAPP_WORDS = r"(?:whatsapp|whats app|watsapp|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप|वाट्सएप|व्हाट्सअप|व्हाट्सप)"
+SEND_WORDS = (r"(?:bhejo|bhej do|bhejdo|bhejiye|bhej dijiye|bhej dena|send karo|send kar do|send|kar do|karo|"
+              r"भेजो|भेज दो|भेजिए|भेज दीजिए|भेज देना|सेंड करो|सेंड कर दो|कर दो|करो)")
+# "Riya ko bill bhejo", "bill WhatsApp kar do", "रिया को बिल भेज दो"
+SHARE = re.compile(
+    # Speech-to-text often joins the name and को: "रियाको बिल भेज दो".
+    rf"^(?:(?P<customer>[^\d,]+?)(?:\s+(?:ko|ka|ki)|\s*(?:को|का|की))\s+)?(?P<bill>{BILL_WORDS}\s+)?"
+    rf"(?P<wa>{WHATSAPP_WORDS}\s+)?(?:(?P<garbled>(?:[^\s\d]+\s+){{1,3}})(?=(?:pe|par|पे|पर)\s))?"
+    rf"(?:(?:pe|par|पे|पर)\s+)?{SEND_WORDS}$", re.IGNORECASE)
+# "Riya ka number 98765 43210 hai", "रिया का नया नंबर …", "Riya ka WhatsApp number badlo"
+SET_PHONE = re.compile(
+    rf"^(?P<customer>[^\d,]+?)\s+(?:ka|का|ki|की)\s+(?:(?:naya|nayaa|नया)\s+)?(?:{WHATSAPP_WORDS}\s+)?"
+    r"(?:number|nambar|नंबर|नम्बर)(?:\s+(?:badlo|badal do|change karo|बदलो|बदल दो))?(?:\s+(?P<digits>.+?))?"
+    r"(?:\s+(?:hai|है|likho|लिखो|save karo|सेव करो))?$", re.IGNORECASE)
+
+
+# "… और बिल व्हाट्सएप पर भेज दो" / "… aur WhatsApp kar do" at the end of an order.
+SHARE_TAIL = re.compile(
+    rf"^(?P<rest>.+?)[\s,।]+(?:(?:aur|और|and|phir|फिर|fir)\s+)?(?:(?:iska|इसका|uska|उसका|unka|उनका|usko|उसको|use|उसे)\s+)?"
+    rf"(?P<bill>{BILL_WORDS}\s+)?(?P<wa>{WHATSAPP_WORDS}\s+)?"
+    # "bill <garbled WhatsApp> par bhej do": speech-to-text heard व्हाट्सएप as "भात सैद" / "भात सहित".
+    rf"(?P<garbled>(?:[^\s\d]+\s+){{1,3}}(?=(?:pe|par|पे|पर)\s))?(?:(?:pe|par|पे|पर|me|में)\s+)?{SEND_WORDS}$",
+    re.IGNORECASE)
+
+
+def split_share_request(transcript):
+    """The command without a trailing "send it on WhatsApp", or None if there isn't one."""
+    phrase = " ".join(unicodedata.normalize("NFKC", transcript).split()).strip(" .!?।,")
+    match = SHARE_TAIL.fullmatch(phrase)
+    if not match or not (match["bill"] or match["wa"]) or SHARE.fullmatch(phrase):
+        return None
+    if match["garbled"] and not match["bill"]:
+        return None  # Unknown words are only trusted after the word "bill".
+    return match["rest"].strip(" ,")
+
+
+# "हाँ ये सही है", "haan bilkul theek hai", "ji haan sahi hai": a confirmation that carries no new value.
+AFFIRMATION = re.compile(
+    r"^(?:haan|han|ha|haa|haanji|ji|jee|yes|yeah|ok|okay|sahi|theek|thik|bilkul|correct|right|"
+    r"हाँ|हां|हा|जी|सही|ठीक|बिल्कुल|बिलकुल|ओके)(?:\s|$)", re.IGNORECASE)
+AFFIRMATION_ONLY = re.compile(
+    r"^(?:(?:haan|han|ha|haa|haanji|ji|jee|yes|yeah|ok|okay|sahi|theek|thik|bilkul|correct|right|hai|he|"
+    r"ye|yeh|ya|to|toh|bhai|bhaiya|ekdum|barabar|achha|acha|accha|number|wala|wohi|vahi|wahi|save|karo|kar|do|"
+    r"हाँ|हां|हा|जी|सही|ठीक|बिल्कुल|बिलकुल|ओके|है|हैं|ये|यह|यही|तो|भाई|भैया|एकदम|बराबर|अच्छा|नंबर|वाला|"
+    r"वही|सेव|करो|कर|दो)\s*)+$", re.IGNORECASE)
+
+
 def interpret_locally(transcript, draft, names=(), items=()):
     """Return (intent, customer, value) for a phrase the rules understand, else None."""
     phrase = " ".join(unicodedata.normalize("NFKC", transcript).split()).strip(" .!?।,")
     if not phrase:
         return None
+    words = phrase.replace(",", " ")
+    if draft and AFFIRMATION.match(phrase) and AFFIRMATION_ONLY.fullmatch(words) and not bills.spoken_numbers(words) - {1, 2}:
+        # Numbers like "do" (2) can appear as a verb ("save kar do"); anything else means it isn't a plain yes.
+        return "yes", None, None
+    if draft and draft.get("kind") == "phone":
+        if REJECTION.match(phrase) and REJECTION_ONLY.fullmatch(words):
+            return "no", None, None  # "नहीं ये गलत है": say the number again
+        phone = bills.spoken_phone(phrase)
+        return ("phone", None, {"phone": phone}) if phone else None
+    share = SHARE.fullmatch(phrase)
+    if share and (share["bill"] or share["wa"]) and not (share["garbled"] and not share["bill"]) and not draft:
+        customer = resolve_customer(share["customer"], names) if share["customer"] else None
+        if share["customer"] and not customer:
+            return None
+        return "share", customer, None
+    set_phone = SET_PHONE.fullmatch(phrase)
+    if set_phone and not draft:
+        customer = resolve_customer(set_phone["customer"], names)
+        phone = bills.spoken_phone(set_phone["digits"]) if set_phone["digits"] else None
+        if customer and (phone or not set_phone["digits"]):
+            return "set_phone", customer, {"phone": phone}
     if UNDO.fullmatch(phrase) or phrase in REGIONAL_UNDO:
         return "undo", None, {"recent_only": False}
     if not draft and REJECTION.match(phrase) and REJECTION_ONLY.fullmatch(phrase.replace(",", " ")):
