@@ -35,26 +35,6 @@ def load_stt(torch):
     return recognize
 
 
-def load_indicconformer():
-    import soundfile
-    import torch
-    from transformers import AutoModel
-
-    model = AutoModel.from_pretrained(
-        "ai4bharat/indic-conformer-600m-multilingual",
-        revision="2a77d305038dfc502fd9464e7d028b90381976cb",
-        trust_remote_code=True,
-    )
-
-    def recognize(wav, language):
-        if REGISTRY.get(language, {}).get("asr") != "indicconformer":
-            raise ValueError("Unsupported IndicConformer language.")
-        samples, _ = soundfile.read(io.BytesIO(wav), dtype="float32")
-        return model(torch.from_numpy(samples).unsqueeze(0), language, "ctc"), language
-
-    return recognize
-
-
 def load_tts():
     import soundfile
     from parler_tts import ParlerTTSForConditionalGeneration
@@ -102,8 +82,7 @@ def main(stage, output):
         import torch
 
         torch.set_num_threads(4)
-        loaders = {"stt": lambda: load_stt(torch), "indicconformer": load_indicconformer, "tts": load_tts}
-        work = loaders[stage]()
+        work = load_stt(torch) if stage == "stt" else load_tts()
     except Exception as exc:
         traceback.print_exc()
         detail = next(iter(str(exc).strip().splitlines()), "model setup failed")
@@ -115,7 +94,7 @@ def main(stage, output):
         try:
             payload = json.loads(line)
             with torch.inference_mode():
-                if stage != "tts":
+                if stage == "stt":
                     text, language = work(base64.b64decode(payload["audio"], validate=True), payload.get("language"))
                     result = {"text": text, "language": language}
                 else:
@@ -129,7 +108,7 @@ def main(stage, output):
 
 if __name__ == "__main__":
     (stage,) = sys.argv[1:]
-    if stage not in {"stt", "indicconformer", "tts"}:
+    if stage not in {"stt", "tts"}:
         raise SystemExit("Unknown speech stage.")
     # Keep model logs away from the JSON protocol.
     with os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8") as protocol:

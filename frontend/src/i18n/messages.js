@@ -4,20 +4,18 @@ import en from "./en.json";
 import gu from "./gu.json";
 import hi from "./hi.json";
 import kn from "./kn.json";
-import mai from "./mai.json";
 import ml from "./ml.json";
 import mr from "./mr.json";
 import ne from "./ne.json";
 import or from "./or.json";
 import pa from "./pa.json";
 import sa from "./sa.json";
-import sd from "./sd.json";
 import ta from "./ta.json";
 import te from "./te.json";
 import languages from "./languages.json";
 
 export { languages };
-const catalogs = { en, hi, as, bn, gu, kn, mai, ml, mr, ne, or, pa, sa, sd, ta, te };
+const catalogs = { en, hi, as, bn, gu, kn, ml, mr, ne, or, pa, sa, ta, te };
 const storageKey = "dukaan-ui-language";
 
 export function getPreferredLanguage() {

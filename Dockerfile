@@ -13,7 +13,6 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
 COPY backend/requirements.txt backend/requirements.txt
 RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.8.0 torchaudio==2.8.0 \
     && pip install --no-cache-dir -r backend/requirements.txt
-RUN pip install --no-cache-dir onnx==1.20.1 onnxruntime==1.20.1
 COPY backend/*.py backend/
 COPY frontend/src/i18n/languages.json frontend/src/i18n/groceryAliases.json frontend/src/i18n/groceryLabels.json frontend/src/i18n/
 COPY --from=frontend-build /app/frontend/dist frontend/dist/

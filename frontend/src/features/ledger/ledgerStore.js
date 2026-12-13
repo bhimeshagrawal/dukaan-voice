@@ -366,9 +366,7 @@ async function submit(audio, session, clip = null) {
   } catch (error) {
     showError("commandFailed", error);
     setReplyLanguage(session, error.language);
-    if (error.messageKey !== "speechSetupRequired") {
-      reply = { hi: "कृपया अपनी बात फिर से कहिए।", en: error.message, messageKey: "commandFailed" };
-    }
+    reply = { hi: "कृपया अपनी बात फिर से कहिए।", en: error.message, messageKey: "commandFailed" };
     const previousDraftId = draft?.id;
     try {
       await loadLedger();

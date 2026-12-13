@@ -408,6 +408,8 @@ class LocalRulesTests(unittest.TestCase):
         self.assertEqual(self.local("Ramesh ne 500 jama kiye"), ("payment", "Ramesh", 50000))
         self.assertEqual(self.local("सुनीता ने पाँच सौ रुपये दिए", names=()), ("payment", "Sunita", 50000))
         self.assertEqual(self.local("भीमेश का कितना बाकी है"), ("balance", "Bhimesh", None))
+        self.assertEqual(self.local("रिया सौ रुपियाँ वापस दे गयी"), ("payment", "Riya", 10000))
+        self.assertEqual(self.local("रिया पचास रुपये वापस दे गई"), ("payment", "Riya", 5000))
 
     def test_taking_money_and_returning_money_have_opposite_directions(self):
         examples = (
@@ -422,6 +424,11 @@ class LocalRulesTests(unittest.TestCase):
         for phrase, intent in examples:
             with self.subTest(phrase=phrase):
                 self.assertEqual(self.local(phrase), (intent, "Bhimesh", 30000))
+
+    def test_unpunctuated_balance_does_not_guess_between_two_customers(self):
+        with self.assertRaisesRegex(UserError, "more than one matching customer"):
+            self.local("what is sams balance", names=("Sam", "Sams"))
+        self.assertEqual(self.local("How much does Sams owe?", names=("Sam", "Sams")), ("balance", "Sams", None))
 
     def test_hindi_order_with_rates_before_quantities(self):
         intent, customer, value = self.local(

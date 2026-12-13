@@ -91,11 +91,13 @@ class Connection:
         self.lock("dukaanvoice:schema")
         self.raw.execute(POSTGRES_SCHEMA + ACCOUNT_SCHEMA)
         if not self.raw.execute(
-            "SELECT 1 FROM pg_constraint WHERE conrelid = 'accounts'::regclass AND conname = 'accounts_language_v2_check'"
+            "SELECT 1 FROM pg_constraint WHERE conrelid = 'accounts'::regclass AND conname = 'accounts_language_v3_check'"
         ).fetchone():
             choices = sql.SQL(", ").join(map(sql.Literal, REGISTRY))
             self.raw.execute("ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_language_check")
-            self.raw.execute(sql.SQL("ALTER TABLE accounts ADD CONSTRAINT accounts_language_v2_check "
+            self.raw.execute("ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_language_v2_check")
+            self.raw.execute(sql.SQL("UPDATE accounts SET language = 'en' WHERE language NOT IN ({})").format(choices))
+            self.raw.execute(sql.SQL("ALTER TABLE accounts ADD CONSTRAINT accounts_language_v3_check "
                                      "CHECK (language IN ({}))").format(choices))
         for table, columns in (("drafts", DRAFT_COLUMNS), ("entries", ENTRY_COLUMNS)):
             for name, kind in columns.items():

@@ -16,7 +16,7 @@ from fractions import Fraction
 if __package__:
     from . import auth, bills, db, recordings
     from .commands import MAX_PAISE, CommandInterpreter, OllamaCommandModel, customer_key
-    from .errors import SpeechSetupError, UserError
+    from .errors import UserError
     from .voice import Voice
 else:
     import auth
@@ -24,7 +24,7 @@ else:
     import db
     import recordings
     from commands import MAX_PAISE, CommandInterpreter, OllamaCommandModel, customer_key
-    from errors import SpeechSetupError, UserError
+    from errors import UserError
     from voice import Voice
 
 
@@ -822,9 +822,6 @@ class Handler(BaseHTTPRequestHandler):
                 recordings.purge_expired(conn)
                 data = {**snapshot(conn, scope), "transcript": transcript, "language": language, "result": result}
             self.send_data(200, data)
-        except SpeechSetupError:
-            LOGGER.warning("Could not start speech recognition for %s", preferred_language)
-            self.send_data(503, {"errorKey": "speechSetupRequired"})
         except UserError as exc:
             if clip[0] is not None and transcript:
                 # Keep what was said even when the command failed, for review later (REC-8).

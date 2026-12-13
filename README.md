@@ -10,11 +10,28 @@ DukaanVoice is a voice-operated customer credit ledger. Use the microphone to re
 
 Tap the microphone, allow access, and speak a command. Tap again to finish recording and hear the reply. Tap the microphone again for the next command. Microphone access requires localhost or HTTPS. Use **Enter manually** to record a credit sale or payment when you cannot use the microphone.
 
-SraVaani-1.0 handles speech recognition in most languages. To speak Maithili or Sindhi, choose that language in the app and accept the additional [IndicConformer model access terms](https://huggingface.co/ai4bharat/indic-conformer-600m-multilingual) with the same account. The separate recognizer loads on first use; access or download failures do not prevent the rest of the app from starting.
+The three-model pipeline is **SraVaani-1.0** for speech recognition, **Gemma 4 E4B** via Ollama for interpreting transcripts that do not match a local command rule, and **Indic Parler-TTS** for server-side speech synthesis. The default `OLLAMA_MODEL` is Ollama’s `gemma4:e4b` tag. The transcript’s script and the selected language determine the reply language. The browser uses an installed local voice when available; otherwise Indic Parler-TTS speaks the reply. The Parler model card describes Punjabi synthesis as unofficial, so prefer a local Punjabi voice where available. Model inference runs locally, and Docker volumes persist both the model cache and the ledger.
 
-Ollama interprets ledger commands. The default `OLLAMA_MODEL` is a [Q4_K_M conversion of BharatGen Param-1-7B](https://huggingface.co/arunmcops/Param-1-7B-GGUF), whose model card lists all 16 languages. The transcript’s script and the selected language determine the reply language. The browser uses an installed local voice when available; otherwise Indic Parler-TTS speaks the reply. The Parler model card describes Punjabi synthesis as unofficial, so prefer a local Punjabi voice where available. Model inference runs locally, and Docker volumes persist both the model cache and the ledger.
+The installed `gemma4:e4b` Ollama model occupies about 6.6 GB. The exact download size can change with the Ollama tag revision.
 
-Param-1-7B is a pretrained base model. In live parser tests it classified a payment and a balance question as new credit. Use a test ledger when evaluating it.
+## Demo walkthrough
+
+Before a full-pipeline demo, check that `docker compose exec ollama ollama list` shows `gemma4:e4b` and that the app logs report both speech workers ready. Sign in to a fresh test ledger and open **Voice**. These scripted examples use the local command rules and save automatically; they do not prove that Gemma fallback works. For faster spoken replies, demo with a browser that has a local voice installed for the chosen language.
+
+**Hindi — rate, bill, and repayment**
+
+1. **“आज बासमती चावल पचास रुपये किलो”** — saves the basmati rate at ₹50/kg, separate from plain rice.
+2. **“रिया दो किलो बासमती चावल ले गई”** — saves a ₹100 itemized credit bill.
+3. **“रिया पचास रुपये वापस दे गई”** — records a ₹50 repayment and leaves ₹50 due.
+4. **“रिया का कितना बाकी है?”** — reads the ₹50 balance without adding an entry.
+
+**English — credit and balance**
+
+1. **“Sam took three hundred rupees.”** — saves ₹300 in credit.
+2. **“Sam paid one hundred rupees.”** — records a ₹100 repayment and leaves ₹200 due.
+3. **“What is Sam’s balance?”** — reads the ₹200 balance without adding an entry.
+
+Open **Ledger** to inspect the two entries or replay a voice clip, and **Rates** to show the saved price. To demonstrate WhatsApp, open a bill's share dialog with test data; the app prepares the message, but WhatsApp sends it only if you tap Send there.
 
 ## Develop with automatic updates
 
@@ -34,7 +51,7 @@ The ngrok URL is reachable over the internet. Press Ctrl+C to stop the tunnel wh
 
 Open the ledger to create an account with a username and password. Choose a language during signup, or change it from the header after signing in. The account's language applies to the home page and ledger and follows the shopkeeper across browsers and devices. Before signing in, the app uses the last language chosen in that browser, the browser's preferred supported language, or English.
 
-The interface supports English, Hindi, Assamese, Bengali, Gujarati, Kannada, Maithili, Malayalam, Marathi, Nepali, Odia, Punjabi, Sanskrit, Sindhi, Tamil, and Telugu. Language changes affect display and speech routing, not stored amounts, original transcripts, or customer keys.
+The interface and voice pipeline use the same **14 languages total**: English, Hindi, Assamese, Bengali, Gujarati, Kannada, Malayalam, Marathi, Nepali, Odia, Punjabi, Sanskrit, Tamil, and Telugu. Language changes affect display and speech routing, not stored amounts, original transcripts, or customer keys. Accounts previously set to Maithili or Sindhi move to English on upgrade; their ledger and sign-in sessions are preserved.
 
 If you used the ledger before accounts were added, create your account in the same browser and on the same site address to bring over your existing entries, prices, drafts, and recordings. Other accounts start with their own ledger.
 

@@ -22,12 +22,16 @@ class SpeechTests(unittest.TestCase):
         self.assertEqual(transcript_language("ரமேஷ் கணக்கு", "hi"), "ta")
         self.assertEqual(transcript_language("Ramesh paid 20", "te"), "en")
 
-    def test_selects_indicconformer_for_maithili_and_sindhi(self):
+    def test_all_fourteen_supported_languages_use_sravaani(self):
+        self.assertEqual(set(REGISTRY), {"en", "hi", "as", "bn", "gu", "kn", "ml", "mr", "ne", "or", "pa", "sa", "ta", "te"})
         voice = Voice()
-        with patch.object(voice.speech.indicconformer, "request", return_value={"text": "हाँ", "language": "mai"}) as call:
-            for language in ("mai", "sd"):
-                voice.speech.transcribe(b"test", language)
-            self.assertEqual([item.kwargs["language"] for item in call.call_args_list], ["mai", "sd"])
+        def response(**payload):
+            return {"text": "test", "language": payload["language"]}
+
+        with patch.object(voice.speech.stt, "request", side_effect=response) as call:
+            for language in REGISTRY:
+                self.assertEqual(voice.speech.transcribe(b"test", language), ("test", language))
+            self.assertEqual([item.kwargs["language"] for item in call.call_args_list], list(REGISTRY))
 
     def test_all_reply_languages_expand_currency_without_english_units(self):
         for language in REGISTRY:

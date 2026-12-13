@@ -134,7 +134,7 @@ class AccountTests(unittest.TestCase):
         _, body, cookie = self.signup("existing-shop")
         token = self.session_cookie(cookie)
         with app.database() as conn:
-            conn.execute("ALTER TABLE accounts DROP CONSTRAINT accounts_language_v2_check")
+            conn.execute("ALTER TABLE accounts DROP CONSTRAINT accounts_language_v3_check")
             conn.execute("ALTER TABLE accounts ADD CHECK (language IN ('en','hi','ta','te'))")
         app.initialize()
         app.initialize()
@@ -143,6 +143,40 @@ class AccountTests(unittest.TestCase):
                 status, result, _ = self.request("/api/auth/language", {"language": language}, token)
                 self.assertEqual((status, result["account"]["id"], result["account"]["language"]),
                                  (200, body["account"]["id"], language))
+
+    def test_removed_language_preferences_migrate_without_losing_sessions_or_entries(self):
+        accounts = []
+        for language in ("mai", "sd", "ta"):
+            status, body, cookie = self.signup(f"old-{language}")
+            self.assertEqual(status, 201)
+            accounts.append((language, body["account"]["id"], self.session_cookie(cookie)))
+
+        with app.database() as conn:
+            conn.execute("ALTER TABLE accounts DROP CONSTRAINT accounts_language_v3_check")
+            conn.execute("""
+                ALTER TABLE accounts ADD CONSTRAINT accounts_language_v2_check
+                CHECK (language IN ('en','hi','as','bn','gu','kn','mai','ml','mr','ne','or','pa','sa','sd','ta','te'))
+            """)
+            for language, account_id, _ in accounts:
+                conn.execute("UPDATE accounts SET language=? WHERE id=?", (language, account_id))
+                app.save_entry(conn, auth.ledger_scope(account_id), {
+                    "id": account_id, "kind": "credit", "customer": "Riya", "paise": 25000,
+                })
+
+        app.initialize()
+        app.initialize()
+        for language, account_id, cookie in accounts:
+            with self.subTest(language=language):
+                status, session, _ = self.request("/api/auth/session", cookie=cookie)
+                expected = "ta" if language == "ta" else "en"
+                self.assertEqual((status, session["account"]["id"], session["account"]["language"]),
+                                 (200, account_id, expected))
+                status, ledger, _ = self.request("/api/ledger", cookie=cookie)
+                self.assertEqual((status, ledger["entries"][0]["id"], ledger["balances"][0]["paise"]),
+                                 (200, account_id, 25000))
+                if language != "ta":
+                    status, payload, _ = self.request("/api/auth/language", {"language": language}, cookie)
+                    self.assertEqual((status, payload["errorKey"]), (400, "invalidLanguage"))
 
     def test_bill_sharing_remembers_numbers_only_for_the_owning_shops_customer(self):
         _, shop, cookie = self.signup("first-shop")

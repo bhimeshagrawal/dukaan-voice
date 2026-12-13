@@ -165,7 +165,6 @@
   "recordingUnavailable": "That recording is no longer available.",
   "playbackFailed": "Couldn’t play the recording. Please try again.",
   "commandFailed": "The voice command couldn’t be completed. Review the ledger and try again.",
-  "speechSetupRequired": "This speech model couldn’t start. Check its Hugging Face access and try again.",
   "removeFailed": "Couldn’t remove the entry. Review the ledger and try again.",
   "signIn": "Sign in",
   "signUp": "Create an account",

@@ -41,6 +41,18 @@ class AutoSaveTests(unittest.TestCase):
         self.assertEqual(self.say("Ramesh 500 de gaya")[0]["kind"], "saved")
         self.assertEqual(self.say("aaj aloo 6 rupaye kilo")[0]["kind"], "rate_saved")
 
+    def test_english_auto_save_and_balance_work_without_the_model(self):
+        self.enterContext(patch.dict(os.environ, {"AUTO_SAVE": "on"}))
+        credit, _ = self.say("Ramesh bought on credit for three hundred rupees.")
+        payment, ledger = self.say("Ramesh paid one hundred rupees.")
+        self.assertEqual((credit["kind"], payment["kind"], ledger["draft"]), ("saved", "saved", None))
+        self.assertEqual([entry["kind"] for entry in ledger["entries"]], ["payment", "credit"])
+        for question in ("How much does Ramesh still owe?", "What's Ramesh’s balance?", "what is rameshs balance"):
+            with self.subTest(question=question):
+                result, after = self.say(question)
+                self.assertEqual((result["kind"], after["balances"][0]["paise"], after["entries"]),
+                                 ("balance", 20000, ledger["entries"]))
+
     def test_voice_transaction_increases_due_then_repayment_restores_it(self):
         self.enterContext(patch.dict(os.environ, {"AUTO_SAVE": "on"}))
         self.say("Bhimesh 30 le gaya")

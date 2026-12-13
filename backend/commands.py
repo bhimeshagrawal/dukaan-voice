@@ -21,6 +21,7 @@ else:
 
 
 LOGGER = logging.getLogger("dukaanvoice")
+DEFAULT_MODEL = "gemma4:e4b"
 PARAM_MODEL = "hf.co/arunmcops/Param-1-7B-GGUF:Q4_K_M"
 CUSTOMER_INTENTS = {"credit", "payment", "balance", "settle", "customer"}
 AMOUNT_INTENTS = {"credit", "payment", "amount"}
@@ -32,7 +33,7 @@ BILL_INTENTS = {"bill", "cash_sale", "set_rate", "edit_item", "remove_item", "ad
                 "round_off", "to_credit", "to_cash"}
 UNITS = ["kg", "g", "l", "ml", "pc", "dozen"]
 CREDIT_WORDS = re.compile(
-    r"udhaar|udhar|उधार|credit|baad mein|बाद में|বাকিতে|বাকীত|ઉધાર|ಸಾಲಕ್ಕೆ|ಸಾಲವಾಗಿ|കടമായി|उधारोमा|ବାକିରେ|ਉਧਾਰ|ऋणेन|اوڌر تي|கடனாக|கடனில்|అరువుగా|అరువుకు",
+    r"udhaar|udhar|उधार|credit|baad mein|बाद में|বাকিতে|বাকীত|ઉધાર|ಸಾಲಕ್ಕೆ|ಸಾಲವಾಗಿ|കടമായി|उधारोमा|ବାକିରେ|ਉਧਾਰ|ऋणेन|கடனாக|கடனில்|అరువుగా|అరువుకు",
     re.IGNORECASE,
 )
 CASH_WORDS = re.compile(
@@ -60,7 +61,7 @@ SIMPLE_REPLIES = {intent: {reply_key(word) for word in words} for intent, words 
         "हाँ जी", "हां जी", "सही", "सही है", "हाँ सही है", "हां सही है", "ठीक है", "बिल्कुल", "हो", "होय", "बरोबर",
         "ہاں", "ہاں جی", "جی", "جی ہاں", "ٹھیک ہے", "صحیح ہے", "હા", "હાં", "હા જી", "બરાબર", "ઠીક છે",
         "ਹਾਂ", "ਹਾਂ ਜੀ", "ਠੀਕ ਹੈ", "হ্যাঁ", "ঠিক আছে", "হয়", "ঠিক আছে", "ହଁ", "ଠିକ ଅଛି", "ஆம்", "சரி",
-        "అవును", "సరే", "ಹೌದು", "ಸರಿ", "അതെ", "ശരി", "हजुर", "ठीक छ", "हँ", "ठीक अछि", "आम्", "समीचीनम्", "ها", "ٺيڪ آهي",
+        "అవును", "సరే", "ಹೌದು", "ಸರಿ", "അതെ", "ശരി", "हजुर", "ठीक छ", "आम्", "समीचीनम्",
     ),
     "no": (
         "no", "nope", "wrong", "nahi", "nahin", "nai", "na", "naa", "galat", "galat hai", "nahi ji",
@@ -70,7 +71,7 @@ SIMPLE_REPLIES = {intent: {reply_key(word) for word in words} for intent, words 
     "cancel": (
         "cancel", "discard", "rehne do", "radd karo", "chhodo", "chhod do", "रहने दो", "रद्द करो", "रद करो",
         "छोड़ो", "छोड़ दो", "कैंसल", "رہنے دو", "کینسل", "રદ કરો", "કેન્સલ", "ਰੱਦ", "বাতিল", "বাতিল কৰক",
-        "रद्द करा", "रद्द गर्नुहोस्", "रद्द करू", "निरस्तं करोतु", "رد ڪريو", "ରଦ୍ଦ କରନ୍ତୁ", "ರದ್ದು ಮಾಡಿ",
+        "रद्द करा", "रद्द गर्नुहोस्", "निरस्तं करोतु", "ରଦ୍ଦ କରନ୍ତୁ", "ರದ್ದು ಮಾಡಿ",
         "റദ്ദാക്കുക", "ரத்து செய்", "రద్దు చేయండి",
     ),
 }.items()}
@@ -305,7 +306,7 @@ def regional_number_words(language):
             words[num2words(value, lang=language)] = value
         except (ValueError, KeyError, IndexError):
             continue  # Some spellings are missing in the upstream tables.
-    variants = {"bn": {"কুড়ি": 20}, "as": {"কুৰি": 20}, "te": {"ఇరబై": 20}, "sd": {"ڏهه": 10}}
+    variants = {"bn": {"কুড়ি": 20}, "as": {"কুৰি": 20}, "te": {"ఇరబై": 20}}
     return {**words, **variants.get(language, {})}
 
 
@@ -560,7 +561,7 @@ class CommandInterpreter:
 class OllamaCommandModel:
     def __init__(self):
         self.ollama_url = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
-        self.ollama_model = os.getenv("OLLAMA_MODEL", PARAM_MODEL)
+        self.ollama_model = os.getenv("OLLAMA_MODEL", DEFAULT_MODEL)
 
     def extract(self, messages, schema, num_predict=128):
         payload = {

@@ -34,14 +34,15 @@ AMOUNT_UNITS = {"sau": 100, "सौ": 100, "hazaar": 1000, "hazar": 1000, "ह�
 
 RUPEE_NUMBER = r"[0-9][0-9,]*(?:\.[0-9]{1,2})?"
 
-RUPEE_WORD = r"rupees?|rupaye|rupay|रुपये|रुपए|रुपया|रुपय|રૂપે|રૂપિયા|રુપિયા"
+RUPEE_WORD = r"rupees?|rupaye|rupay|रुपये|रुपए|रुपया|रुपय|रुपियाँ|રૂપે|રૂપિયા|રુપिया"
 
 CUSTOMER_PHRASE = r"(?P<customer>[^\d₹,.!?;:।]+?)"
 ENGLISH_CUSTOMER = r"(?P<customer>(?!(?:i|you|he|she|it|we|they|someone) )[a-z]+(?:[-'][a-z]+)*)"
 
 AMOUNT_PHRASE = (
     rf"(?P<amount>(?:₹|rs\.?\s*)?\d[\d,]*(?:\.\d{{1,2}})?\s*(?:{RUPEE_WORD}|rs\.?)?"
-    rf"|\S+ (?:{'|'.join(AMOUNT_UNITS)})(?: (?:{RUPEE_WORD}))?)"
+    rf"|{bills.NUMBER} (?:{RUPEE_WORD}|rs\.?)"
+    rf"|(?:\S+ )?(?:{'|'.join(AMOUNT_UNITS)})(?: (?:{RUPEE_WORD}))?)"
 )
 
 GOODS = r"(?:(?:ka|का) )?(?:(?:saamaan|samaan|saman|सामान|maal|माल|udhaar|udhar|उधार) )?"
@@ -93,16 +94,22 @@ DIRECT_COMMANDS = (
         re.IGNORECASE,
     )),
     ("credit", re.compile(
-        rf"{ENGLISH_CUSTOMER} (?:borrowed|took(?: back)?) {AMOUNT_PHRASE}(?: from (?:me|the shop))?",
+        rf"{ENGLISH_CUSTOMER} (?:borrowed|took(?: back)?|bought on credit for) {AMOUNT_PHRASE}(?: from (?:me|the shop))?",
         re.IGNORECASE,
     )),
     ("payment", re.compile(
-        rf"{ENGLISH_CUSTOMER} (?:paid back|paid me|repaid|gave me) {AMOUNT_PHRASE}", re.IGNORECASE,
+        rf"{ENGLISH_CUSTOMER} (?:paid(?: back| me)?|repaid|gave me) {AMOUNT_PHRASE}", re.IGNORECASE,
     )),
+    ("balance", re.compile(rf"how much does {ENGLISH_CUSTOMER} (?:still )?owe", re.IGNORECASE)),
+    ("balance", re.compile(rf"(?:what is |what['’]s )?{ENGLISH_CUSTOMER}['’]s (?:outstanding )?balance", re.IGNORECASE)),
     ("balance", re.compile(
         rf"{CUSTOMER_PHRASE} (?:ka|का) (?:kitna|कितना) (?:baaki|baki|बाकी) (?:hai|है)",
         re.IGNORECASE,
     )),
+)
+
+UNPUNCTUATED_BALANCE = re.compile(
+    rf"(?:what is |what['’]?s ){ENGLISH_CUSTOMER} (?:outstanding )?balance", re.IGNORECASE,
 )
 
 def amount_only(phrase):
@@ -115,6 +122,10 @@ def amount_only(phrase):
     tokens = phrase.split()
     if tokens and re.fullmatch(rf"{RUPEE_WORD}|rs\.?", tokens[-1]):
         tokens.pop()
+    if len(tokens) == 1:
+        word = tokens[0]
+        value = AMOUNT_UNITS.get(word, bills.number_word_value(word))
+        return int(value * 100) if value is not None else None
     if len(tokens) == 2 and tokens[1] in AMOUNT_UNITS:
         count = (int(tokens[0]) if re.fullmatch(r"\d{1,2}", tokens[0])
                  else SMALL_NUMBERS.get(tokens[0], bills.QUANTITY_WORDS.get(tokens[0])))
@@ -220,6 +231,17 @@ def new_command(phrase, names, items):
         if paise is not None and not 0 < paise <= bills.MAX_LINE_PAISE * 1000:
             return None
         return intent, customer, paise
+    balance = UNPUNCTUATED_BALANCE.fullmatch(direct_phrase)
+    if balance:
+        # Speech recognition drops the apostrophe in "Sam's". Only strip the s for a known customer.
+        heard = balance["customer"]
+        key = customer_key(heard)
+        candidates = {key, key.removesuffix("s")}
+        matches = {customer_key(name): name for name in names if customer_key(name) in candidates}
+        if len(matches) > 1:
+            raise UserError("I heard more than one matching customer. Ask ‘How much does [name] owe?’")
+        if matches:
+            return "balance", next(iter(matches.values())), None
     rate = bills.parse_rate_command(phrase)
     if rate:
         name, paise, unit = rate
@@ -255,8 +277,8 @@ UNDO = re.compile(
 
 REGIONAL_UNDO = {
     "শেষৰ এণ্ট্ৰি আঁতৰাওক", "শেষ এন্ট্রি সরান", "છેલ્લી નોંધ દૂર કરો", "ಕೊನೆಯ ದಾಖಲೆ ತೆಗೆದುಹಾಕಿ",
-    "पछिला नोंद हटाउ", "അവസാന രേഖ നീക്കുക", "शेवटची नोंद काढा", "पछिल्लो प्रविष्टि हटाउनुहोस्",
-    "ଶେଷ ଏଣ୍ଟ୍ରି ହଟାନ୍ତୁ", "ਪਿਛਲੀ ਐਂਟਰੀ ਹਟਾਓ", "अन्तिमं लेखम् अपनयतु", "آخري داخلا هٽايو",
+    "അവസാന രേഖ നീക്കുക", "शेवटची नोंद काढा", "पछिल्लो प्रविष्टि हटाउनुहोस्",
+    "ଶେଷ ଏଣ୍ଟ୍ରି ହଟାନ୍ତୁ", "ਪਿਛਲੀ ਐਂਟਰੀ ਹਟਾਓ", "अन्तिमं लेखम् अपनयतु",
     "கடைசி பதிவை நீக்கு", "చివరి నమోదు తొలగించండి",
 }
 
