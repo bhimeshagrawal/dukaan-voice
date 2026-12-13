@@ -266,7 +266,10 @@ REGIONAL_UNDO = {
 BILL_WORDS = r"(?:bill|बिल|hisaab|hisab|हिसाब|invoice|parchi|पर्ची|raseed|रसीद)"
 WHATSAPP_WORDS = r"(?:whatsapp|whats app|watsapp|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप|वाट्सएप|व्हाट्सअप|व्हाट्सप)"
 SEND_WORDS = (r"(?:bhejo|bhej do|bhejdo|bhejiye|bhej dijiye|bhej dena|send karo|send kar do|send|kar do|karo|"
-              r"भेजो|भेज दो|भेजिए|भेज दीजिए|भेज देना|सेंड करो|सेंड कर दो|कर दो|करो)")
+              r"share karo|share kar do|share kardo|share kar dijiye|"
+              r"message karo|message kar do|message bhejo|message bhej do|msg karo|msg kar do|"
+              r"मैसेज करो|मैसेज कर दो|मैसेज भेजो|मैसेज भेज दो|मेसेज करो|मेसेज कर दो|मैसेज कर दीजिए|"
+              r"भेजो|भेज दो|भेजिए|भेज दीजिए|भेज देना|सेंड करो|सेंड कर दो|शेयर करो|शेयर कर दो|शेयर कर दीजिए|शेयर करना|कर दो|करो)")
 # "Riya ko bill bhejo", "bill WhatsApp kar do", "रिया को बिल भेज दो"
 SHARE = re.compile(
     # Speech-to-text often joins the name and को: "रियाको बिल भेज दो".
@@ -289,12 +292,25 @@ SHARE_TAIL = re.compile(
     re.IGNORECASE)
 
 
+# "… chawal le gaya, usko WhatsApp kar do, udhaar pe liya hai": the request in the middle of the order.
+MID_SHARE = re.compile(
+    rf"[\s,।]+(?:(?:aur|और|phir|फिर|fir)\s+)?(?:(?:iska|इसका|uska|उसका|unka|उनका|usko|उसको|isko|इसको|use|उसे)\s+)?"
+    rf"(?:{BILL_WORDS}\s+)?{WHATSAPP_WORDS}\s+(?:(?:pe|par|पे|पर)\s+)?{SEND_WORDS}(?=[\s,।]|$)",
+    re.IGNORECASE)
+
+
 def split_share_request(transcript):
-    """The command without a trailing "send it on WhatsApp", or None if there isn't one."""
+    """The command without its "send it on WhatsApp" part, or None if there isn't one."""
     phrase = " ".join(unicodedata.normalize("NFKC", transcript).split()).strip(" .!?।,")
     match = SHARE_TAIL.fullmatch(phrase)
-    if not match or not (match["bill"] or match["wa"]) or SHARE.fullmatch(phrase):
+    if SHARE.fullmatch(phrase):
         return None
+    if not match or not (match["bill"] or match["wa"]):
+        middle = MID_SHARE.search(phrase)
+        if not middle:
+            return None
+        rest = " ".join(f"{phrase[:middle.start()]} {phrase[middle.end():]}".split()).strip(" ,")
+        return rest if len(rest.split()) >= 3 else None
     if match["garbled"] and not match["bill"]:
         return None  # Unknown words are only trusted after the word "bill".
     return match["rest"].strip(" ,")
@@ -305,10 +321,10 @@ PAYMENT_TAIL = re.compile(
     r"^(?P<rest>.+?)"
     # A clear break before the payment: a comma, "lekin/par/aur", or "usne/wo". Without one,
     # "Ramesh ko 5 kilo aloo 200 diya" stays a single credit.
-    r"(?:\s*[,।]\s*(?:(?:lekin|par|pr|magar|but|aur|और|लेकिन|पर|मगर)\s+)?(?:(?:usne|wo|woh|vo|उसने|वो|वह)\s+)?"
-    r"|\s+(?:lekin|par|pr|magar|but|aur|और|लेकिन|पर|मगर)\s+(?:(?:usne|wo|woh|vo|उसने|वो|वह)\s+)?"
+    r"(?:\s*[,।]\s*(?:(?:lekin|par|pr|magar|but|aur|और|लेकिन|पर|मगर|बट)\s+)?(?:(?:usne|wo|woh|vo|उसने|वो|वह)\s+)?"
+    r"|\s+(?:lekin|par|pr|magar|but|aur|और|लेकिन|पर|मगर|बट)\s+(?:(?:usne|wo|woh|vo|उसने|वो|वह)\s+)?"
     r"|\s+(?:usne|wo|woh|vo|उसने|वो|वह)\s+)"
-    r"(?:(?:abhi|अभी|bas|बस|sirf|सिर्फ)\s+)?"
+    r"(?:(?:abhi|अभी|bas|बस|sirf|सिर्फ|filhal|फिलहाल|फ़िलहाल|is samay|इस समय|is waqt|इस वक्त|इस वक़्त|abhi ke liye|अभी के लिए)\s+)*"
     rf"(?P<amount>(?:₹|rs\.?\s*)?\d[\d,]*(?:\.\d{{1,2}})?\s*(?:{RUPEE_WORD}|rs\.?)?|(?:\S+ ){{0,2}}\S+?(?: (?:{RUPEE_WORD}))?)"
     r"\s+(?:(?:hi|ही|only|bas|बस)\s+)?"
     r"(?:de (?:gaya|gayi|gaye|gya|diya|diye|di|paya|payi|sakta hai|sakti hai|sake|dega|degi)|diya|diye|di|dega|degi"

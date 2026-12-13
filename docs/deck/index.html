@@ -130,7 +130,39 @@
   .s5 .head { position: absolute; left: 96px; top: 140px; width: 1600px; }
   .s5 .arch { position: absolute; left: 60px; top: 268px; width: 1780px; height: 735px; }
 
-  /* 6 · Close */
+  /* Demo */
+  .demo { background: radial-gradient(1100px 650px at 50% 45%, #6a3be0 0%, #3a1a8f 50%, #1f0f52 100%); color: #fff; }
+  .demo .center { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
+  .demo h2 { font-size: 200px; font-weight: 900; color: #fff; letter-spacing: -.04em; }
+  .demo .mic { width: 150px; height: 150px; margin: 0 auto 40px; border-radius: 50%; display: grid; place-items: center;
+    background: linear-gradient(140deg, #9b4ff0, #4f22c7); box-shadow: 0 0 0 22px #ffffff14, 0 0 0 46px #ffffff0a; }
+  .demo .pageno { color: #b9a9ef; }
+
+  /* GTM · who first */
+  .gtm .head { position: absolute; left: 96px; top: 170px; width: 1700px; }
+  .gtm .head .lead { margin-top: 24px; }
+  .gtm .vs { position: absolute; left: 96px; right: 96px; top: 430px; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+  .gtm .vs .card { padding: 44px 48px; min-height: 300px; }
+  .gtm .vs h3 { margin: 0 0 22px; font-size: 40px; letter-spacing: -.02em; }
+  .gtm .vs p { margin: 0; font-size: 28px; line-height: 1.45; color: var(--muted); }
+  .gtm .vs .ours { background: var(--lavender); border: 3px solid var(--violet); }
+  .gtm .vs .ours h3 { color: var(--violet); }
+  .gtm .compare { position: absolute; left: 96px; right: 96px; top: 800px; padding: 32px 44px; border-radius: 24px; background: var(--ink); color: #fff; }
+  .gtm .compare b { display: block; font-size: 32px; letter-spacing: -.01em; }
+  .gtm .compare span { display: block; margin-top: 10px; font-size: 22px; color: #d9c9f5; }
+
+  /* GTM · pilot */
+  .pilot .head { position: absolute; left: 96px; top: 170px; width: 1700px; }
+  .pilot .head .lead { margin-top: 24px; }
+  .pilot .steps { position: absolute; left: 96px; right: 96px; top: 440px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 26px; }
+  .pilot .step { padding: 36px 34px; min-height: 340px; }
+  .pilot .step .n { width: 60px; height: 60px; border-radius: 18px; display: grid; place-items: center; background: var(--lavender); color: var(--violet); font-size: 28px; font-weight: 900; margin-bottom: 24px; }
+  .pilot .step h3 { margin: 0 0 14px; font-size: 34px; letter-spacing: -.02em; }
+  .pilot .step p { margin: 0; font-size: 23px; line-height: 1.45; color: var(--muted); }
+  .pilot .ask { position: absolute; left: 96px; right: 96px; top: 840px; padding: 32px 44px; border-radius: 24px;
+    background: linear-gradient(120deg, var(--purple), var(--purple-2)); color: #fff; font-size: 32px; font-weight: 800; letter-spacing: -.01em; }
+
+  /* Close */
   .s6 { background: radial-gradient(1200px 700px at 75% 30%, #6a3be0 0%, #3a1a8f 45%, #1f0f52 100%); color: #fff; }
   .s6 .copy { position: absolute; left: 120px; top: 280px; width: 1100px; }
   .s6 h2 { font-size: 92px; color: #fff; }
@@ -149,6 +181,11 @@
     .deck { width: auto; height: auto; overflow: visible; }
     .slide { display: block !important; position: relative; left: 0; top: 0; transform: none !important; page-break-after: always; break-after: page; }
     .nav { display: none; }
+    .s1 h1 span { background: none; color: var(--purple); }
+    .s1 .photo-fade { background: linear-gradient(90deg, var(--beige) 0%, transparent 14%); }
+    .bg-blob { filter: none; }
+    .card, .brand img, .s1 .bubble, .s1 .billcard, .s1 .wa-pill, .s6 .logo, .demo .mic { box-shadow: none !important; }
+    .demo .mic { outline: 22px solid #ffffff14; }
   }
 </style>
 </head>
@@ -344,9 +381,9 @@
     </g>
     <!-- cache hit bypass -->
     <path d="M947 166 C 1010 40, 1420 40, 1480 160" stroke="#1f8a55" stroke-width="5" fill="none" stroke-dasharray="12 10" marker-end="url(#arrG)"/>
-    <g transform="translate(1086 30)">
-      <rect width="300" height="52" rx="26" fill="#e6f5ec" stroke="#1f8a55" stroke-width="2"/>
-      <text x="150" y="34" font-size="22" font-weight="800" fill="#1f8a55" text-anchor="middle">cache hit · skips Param-1</text>
+    <g transform="translate(1066 30)">
+      <rect width="340" height="52" rx="26" fill="#e6f5ec" stroke="#1f8a55" stroke-width="2"/>
+      <text x="170" y="34" font-size="22" font-weight="800" fill="#1f8a55" text-anchor="middle">cache hit · skips text model</text>
     </g>
 
     <!-- node helper: card -->
@@ -380,12 +417,12 @@
       <text x="97" y="160" font-size="25" font-weight="800" text-anchor="middle" fill="#1a1133">Local cache</text>
       <text x="97" y="190" font-size="20" text-anchor="middle" fill="#5b5468">known commands</text>
     </g>
-    <!-- 5 Param-1 -->
+    <!-- 5 Text model -->
     <g transform="translate(1120 170)" filter="url(#sh4)">
       <rect width="195" height="210" rx="32" fill="#fff"/>
       <g transform="translate(52 34)" fill="none" stroke="#6f16c8" stroke-width="5" stroke-linecap="round"><circle cx="45" cy="40" r="34" fill="#eee4fa" stroke="none"/><path d="M26 40h38M45 21v38"/><circle cx="26" cy="40" r="6" fill="#6f16c8"/><circle cx="64" cy="40" r="6" fill="#6f16c8"/><circle cx="45" cy="21" r="6" fill="#6f16c8"/><circle cx="45" cy="59" r="6" fill="#6f16c8"/></g>
       <text x="97" y="160" font-size="25" font-weight="800" text-anchor="middle" fill="#1a1133">Structuring</text>
-      <text x="97" y="190" font-size="20" text-anchor="middle" fill="#5b5468">Param-1 7B</text>
+      <text x="97" y="190" font-size="20" text-anchor="middle" fill="#5b5468">text model</text>
     </g>
     <!-- 6 DB -->
     <g transform="translate(1390 170)" filter="url(#sh4)">
@@ -417,15 +454,15 @@
         <text x="24" y="44" font-size="23" font-weight="800" fill="#1f8a55">Local cache</text>
         <text x="24" y="80">Everyday phrases</text>
         <text x="24" y="110">resolved locally:</text>
-        <text x="24" y="146" font-weight="700" fill="#1a1133">no call to Param-1</text>
+        <text x="24" y="146" font-weight="700" fill="#1a1133">no text-model call</text>
         <text x="24" y="180">instant &amp; predictable</text>
       </g>
       <g transform="translate(1100 440)">
         <rect width="250" height="200" rx="24" fill="#fff" stroke="#e7dfef" stroke-width="2"/>
-        <text x="24" y="44" font-size="23" font-weight="800" fill="#6f16c8">BharatGen Param-1</text>
-        <text x="24" y="76">7B, runs locally</text>
-        <text x="24" y="116" font-weight="700" fill="#1a1133">16 languages</text>
-        <text x="24" y="148">speech → structured</text>
+        <text x="24" y="44" font-size="23" font-weight="800" fill="#6f16c8">Text model</text>
+        <text x="24" y="76">LLM, runs locally</text>
+        <text x="24" y="116" font-weight="700" fill="#1a1133">transcript →</text>
+        <text x="24" y="148">structured</text>
         <text x="24" y="180">ledger command</text>
       </g>
       <g transform="translate(1370 440)">
@@ -531,13 +568,13 @@
       </g>
       <path d="M579 220 H 610" stroke="#6f16c8" stroke-width="5" marker-end="url(#ar5)"/>
       <text x="594" y="130" font-size="17" font-weight="800" fill="#6f16c8" text-anchor="middle">miss →</text>
-      <!-- Param -->
+      <!-- Text model -->
       <g transform="translate(614 140)" filter="url(#sh5)">
         <rect width="250" height="160" rx="26" fill="url(#a1)"/>
         <text x="24" y="46" font-size="18" font-weight="800" fill="#e6dcff">3 · UNDERSTAND</text>
-        <text x="24" y="86" font-size="26" font-weight="850" fill="#fff">Param-1 7B</text>
+        <text x="24" y="86" font-size="26" font-weight="850" fill="#fff">Text model</text>
         <text x="24" y="118" font-size="20" fill="#e6dcff">structured command</text>
-        <text x="24" y="144" font-size="20" fill="#e6dcff">16 languages</text>
+        <text x="24" y="144" font-size="20" fill="#e6dcff">local LLM</text>
       </g>
 
       <!-- cache hit straight to checks -->
@@ -602,7 +639,61 @@
   <div class="pageno">05</div>
 </section>
 
-<!-- ============================ 6 · CLOSE ============================ -->
+<!-- ============================ 6 · DEMO ============================ -->
+<section class="slide demo" data-title="Demo">
+  <div class="center">
+    <div>
+      <div class="mic"><svg width="64" height="64" viewBox="0 0 24 24" fill="#fff"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10.5v.5a7 7 0 0 0 14 0v-.5M12 18v4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/></svg></div>
+      <h2>Demo</h2>
+    </div>
+  </div>
+  <div class="pageno">06</div>
+</section>
+
+<!-- ============================ 7 · GTM · WHO FIRST ============================ -->
+<section class="slide gtm" data-title="Go to market · first users">
+  <div class="brand"><img src="assets/logo.png" alt=""><span>dukaan<b>voice</b></span></div>
+  <div class="head">
+    <span class="kicker">Go to market</span>
+    <h2 style="margin-top:26px">Start with owners who <em>pack and bill</em></h2>
+    <p class="lead">Start with Hindi and Hinglish speakers who sell loose goods and give regulars <b class="hi">उधार</b>.</p>
+  </div>
+  <div class="vs">
+    <div class="card">
+      <h3>Desktop checkout</h3>
+      <p>Select items. Enter quantities. Take payment and record the sale at the computer.</p>
+    </div>
+    <div class="card ours">
+      <h3>DukaanVoice</h3>
+      <p>Speak the order into a phone. The app prices and saves the bill. The owner takes payment as usual and can log repayments by voice.</p>
+    </div>
+  </div>
+  <div class="compare">
+    <b>Compare the same sale on desktop POS, DukaanVoice and VoiceKhata.</b>
+    <span>Use the owner's existing checkout as the desktop baseline.</span>
+  </div>
+  <div class="pageno">07</div>
+</section>
+
+<!-- ============================ 8 · GTM · PILOT ============================ -->
+<section class="slide pilot" data-title="Go to market · pilot">
+  <div class="brand"><img src="assets/logo.png" alt=""><span>dukaan<b>voice</b></span></div>
+  <div class="head">
+    <span class="kicker">Go to market</span>
+    <h2 style="margin-top:26px">One market, <em>50–100 shops</em>, 4–6 weeks</h2>
+    <p class="lead">A proposed pilot with matched baskets and payment types.</p>
+  </div>
+  <div class="steps">
+    <div class="card step"><div class="n">1</div><h3>Recruit</h3><p>Get introductions through a kirana association and local FMCG distributor reps.</p></div>
+    <div class="card step"><div class="n">2</div><h3>Onboard</h3><p>Set common rates. Help the owner record a real bill and a repayment.</p></div>
+    <div class="card step"><div class="n">3</div><h3>Measure</h3><p>Time each sale through a correct save. Count retries and wrong saves. Track weekly use.</p></div>
+    <div class="card step"><div class="n">4</div><h3>Test pricing</h3><p>Offer a monthly price per shop to repeat users. Track paid opt-ins and the cost to support them.</p></div>
+  </div>
+  <div class="ask">Next: choose the first market and a partner who can introduce the first shops.</div>
+  <div class="pageno">08</div>
+</section>
+
+<!-- ============================ 9 · CLOSE ============================ -->
 <section class="slide s6" data-title="Close">
   <div class="bg-blob" style="width:700px;height:700px;left:-260px;bottom:-320px;background:radial-gradient(circle,#ffffff14 0%,transparent 70%)"></div>
   <div class="copy">
@@ -612,7 +703,7 @@
     <div class="sig hi">बोलो, हिसाब हो गया।</div>
   </div>
   <div class="logo"><img src="assets/logo.png" alt="DukaanVoice"></div>
-  <div class="pageno">06</div>
+  <div class="pageno">09</div>
 </section>
 
 </div>

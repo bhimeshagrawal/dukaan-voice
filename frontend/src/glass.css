@@ -239,9 +239,20 @@ body::before {
 }
 
 /* Bill lines under "Show items": name, quantity × rate, amount on one tidy row */
-.ledger-group .entry-lines { display: grid; gap: 6px; margin: 4px 0 2px; padding: 10px 12px; list-style: none;
+.ledger-group .ledger-entry > .entry-items { grid-column: 1 / -1; min-width: 0; max-width: 560px; }
+.ledger-group .entry-lines { display: grid; gap: 10px; margin: 4px 0 2px; padding: 12px 14px; list-style: none;
   border-radius: 14px; background: rgb(255 255 255 / .35); }
-.ledger-group .entry-lines li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; padding: 0; color: var(--ink); }
-.entry-line-name { font-weight: 600; }
-.entry-line-detail { grid-column: 1; grid-row: 2; color: var(--muted); font-size: .8125rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.entry-line-amount { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.ledger-group .entry-lines li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; row-gap: 2px;
+  align-items: baseline; padding: 0; color: var(--ink); }
+.entry-line-name { grid-column: 1; grid-row: 1; font-weight: 600; overflow-wrap: anywhere; }
+.entry-line-detail { grid-column: 1 / -1; grid-row: 2; color: var(--muted); font-size: .8125rem; overflow-wrap: anywhere; }
+.entry-line-amount { grid-column: 2; grid-row: 1; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; text-align: end; }
+
+/* The date no longer widens the amount column, so the item list gets the full card width */
+#entries > li > .ledger-entry-name { grid-column: 1; grid-row: 1; }
+#entries > li > .entry-amount { grid-column: 2; grid-row: 1; }
+#entries > li > details { grid-column: 1 / -1; grid-row: 2; margin-top: 4px; }
+#entries > li > .entry-kind { grid-column: 1; grid-row: 3; align-self: center; margin-top: 8px; }
+#entries > li > .entry-time { grid-column: 1 / -1; grid-row: 3; justify-self: end; align-self: center; margin-top: 8px; }
+#entries > li > .entry-row-actions { grid-column: 1 / -1; grid-row: 4; }
+.entry-line-detail { white-space: normal; overflow: visible; }

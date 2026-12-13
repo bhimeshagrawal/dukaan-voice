@@ -67,3 +67,30 @@ class PartPaymentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SpokenShareAndPaymentTests(unittest.TestCase):
+    """Phrases from a live test on 13 Dec 2026 that the rules missed."""
+
+    def test_share_kar_do_and_whatsapp_spellings(self):
+        for phrase, customer in (("तरुण को व्हाट्सएप पर शेयर करो", "Tarun"), ("सुनीता को व्हाट्सऐप पर शेयर कर दो", "Sunita"),
+                                 ("वॉट्सऐप पर शेयर कर दो", None)):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(local_rules.interpret_locally(phrase, None, ["Tarun", "Sunita"], []), ("share", customer, None))
+
+    def test_whatsapp_in_the_middle_of_the_order(self):
+        rest = local_rules.split_share_request(
+            "तरुण दुकान पे आया है और पाँच किलो चावल लेकर गया है उसको व्हाट्सएप कर दो उसने उधार पे लिया है")
+        self.assertEqual(rest, "तरुण दुकान पे आया है और पाँच किलो चावल लेकर गया है उसने उधार पे लिया है")
+
+    def test_but_spoken_in_hindi_with_fillers(self):
+        self.assertEqual(local_rules.split_payment_tail(
+            "अनुराग पांच किलो चावल और दो किलो गेहूं लेकर गया है बट वो अभी इस समय सौ रुपए ही दे सकता है"),
+            ("अनुराग पांच किलो चावल और दो किलो गेहूं लेकर गया है", 10000))
+
+
+class MessageWordTests(unittest.TestCase):
+    def test_whatsapp_message_kar_do_shares(self):
+        for phrase in ("सुनीता को व्हाट्सएप पर मैसेज कर दो", "सुनीता को व्हाट्सएप पर मैसेज करो", "Sunita ko WhatsApp pe message kar do"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(local_rules.interpret_locally(phrase, None, ["Sunita"], []), ("share", "Sunita", None))
