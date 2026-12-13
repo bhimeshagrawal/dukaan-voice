@@ -9,12 +9,7 @@ import uuid
 from collections import OrderedDict
 from http.cookies import CookieError, SimpleCookie
 
-if __package__:
-    from .languages import REGISTRY
-else:
-    from languages import REGISTRY
-
-LANGUAGES = tuple(REGISTRY)
+LANGUAGES = ("en", "hi", "ta", "te")
 COOKIE_NAME = "dukaan_session"
 SESSION_SECONDS = 7 * 24 * 60 * 60
 USERNAME = re.compile(r"[A-Za-z0-9_.-]{3,32}")

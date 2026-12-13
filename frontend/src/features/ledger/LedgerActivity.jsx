@@ -1,5 +1,5 @@
 import { useLanguage } from "../../i18n/LanguageProvider.jsx";
-import { balanceText, customerName, formatEntryTime, formatNumber, itemCount, kindLabel, lineDetail, lineName, money, rateText } from "./format.js";
+import { balanceText, customerName, formatEntryTime, itemCount, kindLabel, lineDetail, lineName, money, rateText } from "./format.js";
 import { PlayButton } from "../voice/VoiceCommand.jsx";
 import { removeEntry } from "./ledgerStore.js";
 
@@ -20,13 +20,13 @@ function EmptyLedger() {
 }
 
 function EntryItems({ items }) {
-  const { language, t } = useLanguage();
+  const { t } = useLanguage();
   if (!items?.length) return null;
   return (
     <details>
       <summary>{t("showItems")}</summary>
       <ul className="entry-lines">
-        {items.map((line, index) => <li key={index}>{lineName(t, language, line.name)} {lineDetail(t, language, line)} · {money(language, line.paise)}</li>)}
+        {items.map((line, index) => <li key={index}>{lineName(t, line.name)} {lineDetail(t, line)} · {money(line.paise)}</li>)}
       </ul>
     </details>
   );
@@ -45,9 +45,9 @@ export default function LedgerActivity({ balances, entries, prices = [], visible
           <ul id="balances" aria-label={t("customerBalances")}>
             {balances.map(({ customer, paise, latest }) => (
               <li key={latest}>
-                <strong><bdi>{customerName(t, language, customer)}</bdi></strong>
+                <strong>{customer}</strong>
                 <strong className="balance-amount" data-state={paise > 0 ? "due" : paise < 0 ? "advance" : "settled"}>
-                  {balanceText(t, language, paise)}
+                  {balanceText(t, paise)}
                 </strong>
               </li>
             ))}
@@ -66,12 +66,12 @@ export default function LedgerActivity({ balances, entries, prices = [], visible
               return (
                 <li key={entry.id} className={removed ? "removed" : undefined}>
                   <div>
-                    <strong><bdi>{customerName(t, language, entry.customer)}</bdi></strong>
+                    <strong>{customerName(t, entry.customer)}</strong>
                     <small>{[
                       kindLabel(t, entry.kind),
                       count && itemCount(t, language, count),
                       formatEntryTime(language, entry.created_at),
-                      removed ? t("removed") : !cash && t("entryBalance", { balance: balanceText(t, language, entry.balance) }),
+                      removed ? t("removed") : !cash && t("entryBalance", { balance: balanceText(t, entry.balance) }),
                     ].filter(Boolean).join(" · ")}</small>
                     <EntryItems items={items} />
                     <div className="entry-actions">
@@ -79,11 +79,11 @@ export default function LedgerActivity({ balances, entries, prices = [], visible
                         <PlayButton id={entry.recordings[0].id} playingId={playingId} label="playRecording" />
                       ) : null}
                       {removed ? null : (
-                        <button type="button" className="remove" onClick={() => void removeEntry(entry, t, language)}>{t("remove")}</button>
+                        <button type="button" className="remove" onClick={() => void removeEntry(entry, t)}>{t("remove")}</button>
                       )}
                     </div>
                   </div>
-                  <strong className="entry-amount" data-kind={entry.kind}>{{ credit: "+", payment: "−" }[entry.kind] ?? ""}{money(language, entry.paise)}</strong>
+                  <strong className="entry-amount" data-kind={entry.kind}>{{ credit: "+", payment: "−" }[entry.kind] ?? ""}{money(entry.paise)}</strong>
                 </li>
               );
             })}
@@ -92,9 +92,9 @@ export default function LedgerActivity({ balances, entries, prices = [], visible
       ) : null}
       {visible && prices.length > 0 ? (
         <details className="ledger-group rates">
-          <summary>{t("rates", { count: formatNumber(language, prices.length) })}</summary>
+          <summary>{t("rates", { count: prices.length })}</summary>
           <ul aria-label={t("itemRates")}>
-            {prices.map((price) => <li key={price.name}><span>{lineName(t, language, price.name)}</span><span>{rateText(t, language, price.paise, price.unit)}</span></li>)}
+            {prices.map((price) => <li key={price.name}><span>{price.name}</span><span>{rateText(t, price.paise, price.unit)}</span></li>)}
           </ul>
         </details>
       ) : null}

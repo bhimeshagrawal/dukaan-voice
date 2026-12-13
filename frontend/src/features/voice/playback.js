@@ -1,11 +1,9 @@
-import languages from "../../i18n/languages.json";
-
 export async function playBrowserSpeech(text, language, signal, onStart) {
   const { speechSynthesis, SpeechSynthesisUtterance } = window;
   if (!speechSynthesis || !SpeechSynthesisUtterance || signal.aborted) return false;
   const voices = speechSynthesis.getVoices().filter((voice) =>
     voice.localService && voice.lang.toLowerCase().split("-")[0] === language);
-  const voice = voices.find((voice) => voice.lang.toLowerCase() === languages[language].locale.toLowerCase()) ?? voices[0];
+  const voice = voices.find((voice) => voice.lang.toLowerCase() === `${language}-in`) ?? voices[0];
   if (!voice) return false;
 
   return new Promise((resolve) => {

@@ -1,23 +1,10 @@
-import as from "./as.json";
-import bn from "./bn.json";
 import en from "./en.json";
-import gu from "./gu.json";
 import hi from "./hi.json";
-import kn from "./kn.json";
-import mai from "./mai.json";
-import ml from "./ml.json";
-import mr from "./mr.json";
-import ne from "./ne.json";
-import or from "./or.json";
-import pa from "./pa.json";
-import sa from "./sa.json";
-import sd from "./sd.json";
 import ta from "./ta.json";
 import te from "./te.json";
-import languages from "./languages.json";
 
-export { languages };
-const catalogs = { en, hi, as, bn, gu, kn, mai, ml, mr, ne, or, pa, sa, sd, ta, te };
+export const languages = { en: "English", hi: "हिन्दी", ta: "தமிழ்", te: "తెలుగు" };
+const catalogs = { en, hi, ta, te };
 const storageKey = "dukaan-ui-language";
 
 export function getPreferredLanguage() {
@@ -38,7 +25,7 @@ export function savePreferredLanguage(language) {
 }
 
 export function translate(language, key, values) {
-  const catalog = Object.hasOwn(catalogs, language) ? catalogs[language] : en;
+  const catalog = catalogs[language];
   const template = Object.hasOwn(catalog, key) ? catalog[key] : Object.hasOwn(en, key) ? en[key] : key;
   return template?.replace(/\{(\w+)\}/g, (placeholder, name) => values?.[name] ?? placeholder);
 }

@@ -111,17 +111,3 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(self.request(remove_path, {}, second)[0], 400)
         self.assertEqual(self.request("/api/ledger", cookie=second, headers={"X-Account-Id": body["account"]["id"]})[0], 401)
         self.assertEqual(self.request(remove_path, {}, first)[0], 200)
-
-    def test_existing_four_language_constraint_is_upgraded_without_losing_sessions(self):
-        _, body, cookie = self.signup("existing-shop")
-        token = self.session_cookie(cookie)
-        with app.database() as conn:
-            conn.execute("ALTER TABLE accounts DROP CONSTRAINT accounts_language_v2_check")
-            conn.execute("ALTER TABLE accounts ADD CHECK (language IN ('en','hi','ta','te'))")
-        app.initialize()
-        app.initialize()
-        for language in auth.LANGUAGES:
-            with self.subTest(language=language):
-                status, result, _ = self.request("/api/auth/language", {"language": language}, token)
-                self.assertEqual((status, result["account"]["id"], result["account"]["language"]),
-                                 (200, body["account"]["id"], language))

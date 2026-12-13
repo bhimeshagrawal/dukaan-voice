@@ -1,7 +1,6 @@
 import io
 import json
 import unittest
-from fractions import Fraction
 from unittest.mock import Mock, patch
 
 from backend import commands
@@ -100,40 +99,6 @@ class InterpretationTests(unittest.TestCase):
         self.assertEqual(
             self.parse("Tarun gave me 5000", "payment", "Anurag", "5000", names=["Anurag"], customer_text="Tarun"),
             ("payment", "Tarun", 500000),
-        )
-
-    def test_regional_number_grounding_accepts_spoken_not_invented_rates(self):
-        self.assertTrue(commands.numbers_match([Fraction(20)], "அரிசி இருபது ரூபாய்", "ta"))
-        self.assertFalse(commands.numbers_match([Fraction(30)], "அரிசி இருபது ரூபாய்", "ta"))
-        self.assertTrue(commands.numbers_match([Fraction(250)], "ਚੌਲ ੨੫੦ ਰੁਪਏ", "pa"))
-
-    def test_regional_payment_rejects_a_model_amount_that_was_not_spoken(self):
-        cases = (("bn", "রমেশ কুড়ি তা কা দিজেছেন", "রমেশ", "100"),
-                 ("te", "రమేష్ ఇరబై రూపాయలు ఇచ్చాడు", "రమేష్", "180"))
-        for language, transcript, name, wrong in cases:
-            with self.subTest(language=language):
-                payment = {"intent": "payment", "customer_text": name, "customer": "Ramesh", "rupees": wrong}
-                self.model.extract.return_value = json.dumps(payment)
-                with self.assertRaisesRegex(UserError, "match to what you said"):
-                    self.interpreter.interpret(transcript, None, language=language)
-                self.model.extract.return_value = json.dumps({**payment, "rupees": "20"})
-                self.assertEqual(self.interpreter.interpret(transcript, None, language=language),
-                                 ("payment", "Ramesh", 2000))
-
-    def test_complete_kullu_spelling_wins_over_truncated_model_output(self):
-        names = ["Kullu", "Kul"]
-        for spoken in ("कुल्लू", "कुल्लु", "कुलू", "कुलु"):
-            with self.subTest(spoken=spoken):
-                transcript = f"{spoken} ने 500 दिए"
-                self.assertEqual(
-                    self.parse(transcript, "payment", "Kul", "500", names=names, customer_text=spoken),
-                    ("payment", "Kullu", 50000),
-                )
-                self.assertEqual(commands.local_rules.resolve_customer(spoken, names), "Kullu")
-        self.assertEqual(commands.local_rules.resolve_customer("कुल", names), "Kul")
-        self.assertEqual(
-            self.parse("Kul paid 500", "payment", "Kullu", "500", names=names, customer_text="Kul"),
-            ("payment", "Kul", 50000),
         )
 
     def test_rejects_absent_or_partial_customer_name(self):

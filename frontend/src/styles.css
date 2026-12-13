@@ -52,7 +52,7 @@ button:disabled { cursor: default; }
   text-decoration: none;
   white-space: nowrap;
 }
-.brand img { flex: none; width: 34px; height: 34px; object-fit: contain; }
+.brand img { flex: none; width: 34px; height: 34px; object-fit: contain; mix-blend-mode: multiply; }
 .connection-status {
   display: inline-flex;
   align-items: center;

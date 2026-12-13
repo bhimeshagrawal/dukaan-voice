@@ -14,7 +14,7 @@ from fractions import Fraction
 if __package__:
     from . import auth, bills, db, recordings
     from .commands import CommandInterpreter, OllamaCommandModel, customer_key
-    from .errors import SpeechSetupError, UserError
+    from .errors import UserError
     from .voice import Voice
 else:
     import auth
@@ -22,7 +22,7 @@ else:
     import db
     import recordings
     from commands import CommandInterpreter, OllamaCommandModel, customer_key
-    from errors import SpeechSetupError, UserError
+    from errors import UserError
     from voice import Voice
 
 
@@ -377,7 +377,7 @@ def run_command(conn, scope, draft, intent, customer, paise):
         lines = bills.apply_prices(paise["lines"], catalog(conn, scope))
         return store_bill(conn, scope, uuid.uuid4().hex, paise["kind"], customer, lines, new=True)
     if intent == "set_rate":
-        known = bills.catalog_item(bills.item_key(customer), catalog(conn, scope))
+        known = catalog(conn, scope).get(bills.item_key(customer))
         unit = paise["unit"] or (known["unit"] if known else "pc")
         conn.execute(
             "INSERT INTO drafts(scope, id, kind, customer, paise, rate_unit) VALUES (?, ?, 'rate', ?, ?, ?)",
@@ -523,7 +523,7 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(payload, dict):
                 raise ValueError("speech payload")
             text, voice = payload.get("text"), payload.get("voice")
-            if not isinstance(text, str) or not text.strip() or len(text) > 600 or voice not in auth.LANGUAGES:
+            if not isinstance(text, str) or not text.strip() or len(text) > 600 or voice not in ("hi", "en"):
                 raise ValueError("speech text or voice")
         except (ValueError, RecursionError):
             return self.send_data(400, {"error": "Invalid speaker request."})
@@ -547,8 +547,7 @@ class Handler(BaseHTTPRequestHandler):
             if auth_path:
                 return self.post_auth()
             with database() as conn:
-                account = self.account(conn)
-                scope = auth.ledger_scope(account["id"])
+                scope = auth.ledger_scope(self.account(conn)["id"])
         except auth.AuthError as exc:
             return self.send_auth_error(exc)
         if self.path == "/api/speech":
@@ -562,9 +561,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_data(200, data)
             except UserError as exc:
                 return self.send_data(400, {"error": str(exc)})
-        return self.send_command(scope, account.get("language"))
+        return self.send_command(scope)
 
-    def send_command(self, scope, preferred_language=None):
+    def send_command(self, scope):
         transcript = ""
         language = None
         clip = (None, None)
@@ -588,8 +587,8 @@ class Handler(BaseHTTPRequestHandler):
             expected = draft["id"] if draft else None
             if payload.get("draftId") != expected:
                 raise UserError("Your pending entry changed. Review the current ledger and try again.")
-            transcript, language = VOICE.transcribe(payload.get("audio"), preferred_language)
-            intent, customer, paise = COMMAND_INTERPRETER.interpret(transcript, draft, names, items, language)
+            transcript, language = VOICE.transcribe(payload.get("audio"))
+            intent, customer, paise = COMMAND_INTERPRETER.interpret(transcript, draft, names, items)
 
             with database() as conn:
                 conn.lock(scope)
@@ -600,9 +599,6 @@ class Handler(BaseHTTPRequestHandler):
                 recordings.purge_expired(conn)
                 data = {**snapshot(conn, scope), "transcript": transcript, "language": language, "result": result}
             self.send_data(200, data)
-        except SpeechSetupError:
-            LOGGER.warning("Could not start speech recognition for %s", preferred_language)
-            self.send_data(503, {"errorKey": "speechSetupRequired"})
         except UserError as exc:
             if clip[0] is not None and transcript:
                 # Keep what was said even when the command failed, for review later (REC-8).

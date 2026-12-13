@@ -1,14 +1,8 @@
 *
 !backend/
 !backend/app.py
-!backend/auth.py
-!backend/bills.py
 !backend/commands.py
-!backend/db.py
 !backend/errors.py
-!backend/languages.py
-!backend/local_rules.py
-!backend/recordings.py
 !backend/speech_stacks.py
 !backend/speech_worker.py
 !backend/speech_text.py

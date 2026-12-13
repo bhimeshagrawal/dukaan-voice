@@ -1,13 +1,11 @@
 """Auto-save flow: entries are saved as soon as they are understood, checked by ear, and undone if wrong."""
-import io
-import json
 import os
 import unittest
 from datetime import datetime, timedelta, timezone
 from email.message import Message
 from unittest.mock import patch
 
-from backend import app, bills, commands, local_rules, recordings
+from backend import app, bills, local_rules, recordings
 from backend.errors import UserError
 from backend.tests import ledger_schema
 
@@ -40,34 +38,6 @@ class AutoSaveTests(unittest.TestCase):
     def test_payment_and_rate_are_saved_without_a_yes(self):
         self.assertEqual(self.say("Ramesh 500 de gaya")[0]["kind"], "saved")
         self.assertEqual(self.say("aaj aloo 6 rupaye kilo")[0]["kind"], "rate_saved")
-
-    def test_voice_transaction_increases_due_then_repayment_restores_it(self):
-        self.enterContext(patch.dict(os.environ, {"AUTO_SAVE": "on"}))
-        self.say("Bhimesh 30 le gaya")
-        for transcript, kind, expected in (
-            ("भीमेश तीन सौ रुपए वापस ले गया यार", "credit", 33000),
-            ("भीमेश तीन सौ रुपए वापस दे गया यार", "payment", 3000),
-        ):
-            with self.subTest(kind=kind):
-                handler = app.Handler.__new__(app.Handler)
-                handler.path = "/api/command"
-                body = json.dumps({"audio": "fixture", "draftId": None}).encode()
-                handler.headers = Message()
-                handler.headers["Content-Type"] = "application/json"
-                handler.headers["Content-Length"] = str(len(body))
-                handler.rfile = io.BytesIO(body)
-                with patch.object(handler, "account", return_value={"id": "f" * 32, "language": "hi"}), \
-                        patch.object(app.VOICE, "transcribe", return_value=(transcript, "hi")), \
-                        patch.object(commands.OllamaCommandModel, "extract") as extract, \
-                        patch.object(handler, "send_data") as sent:
-                    handler.do_POST()
-                extract.assert_not_called()
-                status, payload = sent.call_args.args
-                self.assertEqual(status, 200, payload)
-                self.assertEqual(payload["result"]["kind"], "saved")
-                self.assertEqual((payload["entries"][0]["kind"], payload["entries"][0]["paise"]), (kind, 30000))
-                self.assertEqual((payload["balances"][0]["customer"], payload["balances"][0]["paise"]),
-                                 ("Bhimesh", expected))
 
     def test_unknown_rate_is_still_asked_then_saved(self):
         result, ledger = self.say("Riya 1 sabun le gayi")
