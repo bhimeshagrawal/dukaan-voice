@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import unicodedata
 import uuid
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -111,6 +112,9 @@ def client_draft(draft):
     result = {key: draft[key] for key in ("id", "kind", "customer", "paise", "correcting")}
     if draft.get("rate_unit"):
         result["unit"] = draft["rate_unit"]
+    if draft["kind"] == "phone":
+        result["phone"] = draft.get("phone")
+        result["targetId"] = draft.get("target_id")
     if draft.get("items"):
         result["items"] = [client_line(line) for line in draft["items"]]
         result["pricing"] = draft.get("pricing")
@@ -127,9 +131,55 @@ def outstanding(conn, scope, customer):
     return row["paise"], bool(row["count"])
 
 
+def whatsapp_number(value):
+    """Normalize an Indian mobile or a number with an explicit country code for wa.me."""
+    if not isinstance(value, str) or not 1 <= len(value) <= 40:
+        raise auth.AuthError("invalidWhatsAppNumber")
+    value = "".join(str(unicodedata.decimal(character, character)) for character in value)
+    if not re.fullmatch(r"[+0-9 ()-]+", value):
+        raise auth.AuthError("invalidWhatsAppNumber")
+    number = re.sub(r"[ ()-]", "", value)
+    if re.fullmatch(r"[6-9][0-9]{9}", number):
+        number = "91" + number
+    elif number.startswith("+"):
+        number = number[1:]
+    elif number.startswith("00"):
+        number = number[2:]
+    elif not re.fullmatch(r"91[0-9]{10}", number):
+        raise auth.AuthError("invalidWhatsAppNumber")
+    if not re.fullmatch(r"[1-9][0-9]{6,14}", number):
+        raise auth.AuthError("invalidWhatsAppNumber")
+    return number
+
+
+def bill_share_number(conn, scope, entry_id, phone):
+    entry = conn.execute("""
+        SELECT customer_key FROM entries
+        WHERE scope=? AND id=? AND kind IN ('credit', 'cash_sale') AND removed_at IS NULL
+    """, (scope, entry_id)).fetchone()
+    if not entry:
+        raise auth.AuthError("billShareUnavailable", 404)
+    key = entry["customer_key"]
+    # Anonymous sales share a placeholder identity, not a customer's contact.
+    if key == customer_key(bills.WALK_IN):
+        return {"phone": phone, "remember": False}
+    saved = conn.execute(
+        "SELECT phone FROM customer_whatsapp_numbers WHERE scope=? AND customer_key=?", (scope, key),
+    ).fetchone()
+    if saved:
+        if phone is not None and phone != saved["phone"]:
+            raise auth.AuthError("whatsAppNumberChanged", 409)
+        phone = saved["phone"]
+    elif phone is not None:
+        conn.execute("INSERT INTO customer_whatsapp_numbers (scope, customer_key, phone) VALUES (?, ?, ?)",
+                     (scope, key, phone))
+    return {"phone": phone, "remember": True}
+
+
 def get_draft(conn, scope):
     row = conn.execute(
-        "SELECT id, kind, customer, paise, correcting, items, pricing, rate_unit, command_ids FROM drafts WHERE scope=?", (scope,),
+        "SELECT id, kind, customer, paise, correcting, items, pricing, rate_unit, command_ids, target_id, phone, share_after "
+        "FROM drafts WHERE scope=?", (scope,),
     ).fetchone()
     if not row:
         return None
@@ -281,6 +331,23 @@ def remove_entry(conn, scope, entry_id=None, recent_only=False):
 def apply_command(conn, scope, draft, intent, customer, value):
     """run_command, then save straight away when auto-save is on (the shopkeeper checks the ledger and
     the recording instead of saying yes). A bill waiting for an unknown rate still asks for it first."""
+    if draft and draft["kind"] == "phone":
+        return phone_reply(conn, scope, draft, intent, value)
+    if intent == "then_share":
+        if draft:
+            raise UserError("Finish or cancel the pending entry first, then ask again.")
+        result = apply_command(conn, scope, None, value["intent"], value["customer"], value["value"])
+        if result.get("kind") == "saved":
+            return then_share(conn, scope, result)
+        if get_draft(conn, scope):  # e.g. a bill waiting for a rate: share once it's saved
+            conn.execute("UPDATE drafts SET share_after=1 WHERE scope=?", (scope,))
+        return result
+    if intent in {"share", "set_phone"}:
+        if draft:
+            raise UserError("Finish or cancel the pending entry first, then ask again.")
+        if intent == "share":
+            return start_share(conn, scope, customer)
+        return start_phone_update(conn, scope, customer, (value or {}).get("phone"))
     if intent == "undo" and not draft:
         return remove_entry(conn, scope, recent_only=bool(value and value.get("recent_only")))
     if intent == "undo":
@@ -289,9 +356,98 @@ def apply_command(conn, scope, draft, intent, customer, value):
     pending = get_draft(conn, scope)
     if auto_save() and result.get("kind") == "readback" and pending and not pending["correcting"] \
             and pending.get("pricing") is None:
-        saved = run_command(conn, scope, pending, "yes", None, None)
-        return {**saved, "auto": True}
+        saved = {**run_command(conn, scope, pending, "yes", None, None), "auto": True}
+        if pending.get("share_after") and saved.get("kind") == "saved":
+            return then_share(conn, scope, saved)
+        return saved
+    if result.get("kind") == "saved" and draft and draft.get("share_after"):
+        return then_share(conn, scope, result)
     return result
+
+
+def then_share(conn, scope, saved):
+    """After saving, go straight to WhatsApp (or ask for the number). Payments aren't bills."""
+    entry = conn.execute("SELECT kind FROM entries WHERE scope=? AND id=?", (scope, saved["entry_id"])).fetchone()
+    if not entry or entry["kind"] not in ("credit", "cash_sale"):
+        return saved
+    return {**start_share(conn, scope, None, entry_id=saved["entry_id"]), "saved": saved}
+
+
+def saved_phone(conn, scope, key):
+    row = conn.execute(
+        "SELECT phone FROM customer_whatsapp_numbers WHERE scope=? AND customer_key=?", (scope, key),
+    ).fetchone()
+    return row["phone"] if row else None
+
+
+def start_share(conn, scope, customer, entry_id=None):
+    """ "Riya ko bill bhejo": open WhatsApp with Riya's latest bill, or ask for her number first."""
+    sql = ("SELECT id, customer, customer_key FROM entries WHERE scope=? AND kind IN ('credit', 'cash_sale') "
+           "AND removed_at IS NULL")
+    params = [scope]
+    if entry_id:
+        sql += " AND id=?"
+        params.append(entry_id)
+    elif customer:
+        sql += " AND customer_key=?"
+        params.append(customer_key(customer))
+    entry = conn.execute(sql + " ORDER BY seq DESC LIMIT 1", params).fetchone()
+    if not entry:
+        raise UserError(f"There is no bill for {customer} to send." if customer else "There is no bill to send yet.")
+    walk_in = entry["customer_key"] == customer_key(bills.WALK_IN)
+    phone = None if walk_in else saved_phone(conn, scope, entry["customer_key"])
+    if phone:
+        return {"kind": "share", "entry_id": entry["id"], "phone": phone, "remember": True}
+    conn.execute(
+        "INSERT INTO drafts(scope, id, kind, customer, paise, target_id) VALUES (?, ?, 'phone', ?, 0, ?)",
+        (scope, uuid.uuid4().hex, entry["customer"], entry["id"]),
+    )
+    return {"kind": "phone_needed", "customer": entry["customer"]}
+
+
+def start_phone_update(conn, scope, customer, phone):
+    """ "Riya ka naya number 91234 56789": read the number back before saving it."""
+    phone = checked_phone(phone) if phone else None
+    conn.execute(
+        "INSERT INTO drafts(scope, id, kind, customer, paise, phone) VALUES (?, ?, 'phone', ?, 0, ?)",
+        (scope, uuid.uuid4().hex, customer, phone),
+    )
+    return {"kind": "phone_readback" if phone else "phone_needed", "customer": customer}
+
+
+def checked_phone(digits):
+    try:
+        return whatsapp_number(digits)
+    except auth.AuthError as exc:
+        raise UserError("That doesn't sound like a mobile number. Say it again, digit by digit, or say cancel.") from exc
+
+
+def phone_reply(conn, scope, draft, intent, value):
+    """Replies while the app waits for, or reads back, a WhatsApp number. The number needs a yes:
+    a misheard digit would send the customer's bill to a stranger."""
+    if intent == "cancel":
+        conn.execute("DELETE FROM drafts WHERE scope=?", (scope,))
+        return {"kind": "cancelled"}
+    if intent == "phone":
+        phone = checked_phone(value["phone"])
+        conn.execute("UPDATE drafts SET phone=?, id=? WHERE scope=?", (phone, uuid.uuid4().hex, scope))
+        return {"kind": "phone_readback", "customer": draft["customer"]}
+    if intent == "no" and draft.get("phone"):
+        conn.execute("UPDATE drafts SET phone=NULL, id=? WHERE scope=?", (uuid.uuid4().hex, scope))
+        return {"kind": "phone_needed", "customer": draft["customer"]}
+    if intent == "yes" and draft.get("phone"):
+        conn.execute("DELETE FROM drafts WHERE scope=?", (scope,))
+        key = customer_key(draft["customer"])
+        walk_in = key == customer_key(bills.WALK_IN)
+        if not walk_in:
+            conn.execute("DELETE FROM customer_whatsapp_numbers WHERE scope=? AND customer_key=?", (scope, key))
+            conn.execute("INSERT INTO customer_whatsapp_numbers (scope, customer_key, phone) VALUES (?, ?, ?)",
+                         (scope, key, draft["phone"]))
+        if draft.get("target_id"):
+            return {"kind": "share", "entry_id": draft["target_id"], "phone": draft["phone"], "remember": not walk_in}
+        return {"kind": "phone_saved", "customer": draft["customer"], "phone": draft["phone"]}
+    raise UserError("Say the WhatsApp number, or say cancel." if not draft.get("phone") else
+                    "Say haan to use this number, nahi to say it again, or cancel.")
 
 
 def same_person(heard, pending):
@@ -434,7 +590,7 @@ class Handler(BaseHTTPRequestHandler):
     def send_auth_error(self, error):
         return self.send_data(error.status, {"errorKey": str(error)})
 
-    def auth_payload(self):
+    def json_payload(self):
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= 4096:
@@ -447,7 +603,7 @@ class Handler(BaseHTTPRequestHandler):
         return payload
 
     def post_auth(self):
-        payload = self.auth_payload()
+        payload = self.json_payload()
         previous_token = auth.request_token(self.headers)
         if self.path == "/api/auth/signout":
             with database() as conn:
@@ -538,7 +694,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         auth_path = self.path in {"/api/auth/signup", "/api/auth/signin", "/api/auth/signout", "/api/auth/language"}
         removal = re.fullmatch(r"/api/entries/([a-f0-9]{32})/remove", self.path)
-        if not (auth_path or removal or self.path in {"/api/command", "/api/speech"}):
+        share = re.fullmatch(r"/api/entries/([a-f0-9]{32})/whatsapp", self.path)
+        if not (auth_path or removal or share or self.path in {"/api/command", "/api/speech"}):
             return self.send_data(404, {"error": "Page not found."})
         # Cross-origin forms cannot submit JSON and no API route permits cross-origin fetches.
         if self.headers.get_content_type() != "application/json":
@@ -548,8 +705,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.post_auth()
             with database() as conn:
                 scope = auth.ledger_scope(self.account(conn)["id"])
+                if share:
+                    payload = self.json_payload()
+                    phone = whatsapp_number(payload["phone"]) if "phone" in payload else None
+                    conn.lock(scope)
+                    destination = bill_share_number(conn, scope, share[1], phone)
         except auth.AuthError as exc:
             return self.send_auth_error(exc)
+        if share:
+            return self.send_data(200, destination)
         if self.path == "/api/speech":
             return self.send_speech()
         if removal:

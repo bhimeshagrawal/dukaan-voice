@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { useLanguage, VoiceExample } from "../../i18n/LanguageProvider.jsx";
+import BillShare from "../ledger/BillShare.jsx";
 import { commandMessage, lineDetail, lineName, money } from "../ledger/format.js";
 import { connectLedger, playRecording, toggleConversation } from "../ledger/ledgerStore.js";
 import Microphone from "./Microphone.jsx";
@@ -35,18 +36,24 @@ export function PlayButton({ id, playingId, label = "hearRecording" }) {
   );
 }
 
-function CommandResponse({ result, error = false, draft = null, playingId = null }) {
+function CommandResponse({ result, error = false, draft = null, playingId = null, savedEntry }) {
   const { language, t } = useLanguage();
   // On the read-back, replay the latest thing said for this entry before confirming (REC-7).
   const latest = error ? null : result?.kind === "draft" ? draft?.recordings?.at(-1) : result?.recordingId;
   const showEnglishError = language === "en" && ["commandFailed", "removeFailed"].includes(result?.messageKey);
   const message = result && ((showEnglishError && result.detail) || commandMessage(t, result));
   return (
-    <div className="response" role={error ? "alert" : "status"} data-kind={result?.kind} hidden={!result}>
-      <strong>{message}</strong>
+    <div className="response" data-kind={result?.kind} hidden={!result}>
+      <strong role={error ? "alert" : "status"}>{message}</strong>
       {!error && result?.kind === "draft" && draft?.items ? <BillTable draft={draft} /> : null}
       {result?.transcript ? <span>{t("heard", { transcript: result.transcript })}</span> : null}
-      {latest ? <PlayButton id={latest} playingId={playingId} /> : null}
+      <div className="entry-actions" hidden={!latest && !savedEntry}>
+        {latest ? <PlayButton id={latest} playingId={playingId} /> : null}
+        <BillShare entry={savedEntry} />
+      </div>
+      {savedEntry && savedEntry.kind !== "payment" && !savedEntry.removed_at ? (
+        <small className="share-hint">{t("voiceShareHint", { customer: savedEntry.customer })}</small>
+      ) : null}
     </div>
   );
 }
@@ -54,6 +61,7 @@ function CommandResponse({ result, error = false, draft = null, playingId = null
 export default function VoiceCommand({ state, visible, busy }) {
   const { language, t } = useLanguage();
   const { phase, draft, conversationActive, speakerWarning, response, commandError } = state;
+  const savedEntry = response?.kind === "saved" ? state.entries.find((entry) => entry.id === response.values.id) : null;
   const offline = phase === "offline";
   const panel = useRef(null);
   const restoreFocus = useRef(false);
@@ -83,7 +91,7 @@ export default function VoiceCommand({ state, visible, busy }) {
           {instruction}
         </p>
         {showExample ? <p className="command-example"><VoiceExample /></p> : null}
-        <CommandResponse result={response} draft={draft} playingId={state.playingId} />
+        <CommandResponse result={response} draft={draft} playingId={state.playingId} savedEntry={savedEntry} />
         <CommandResponse result={commandError} error />
         {offline ? <button id="retry" className="action primary" type="button" onClick={retry}>{t("retry")}</button> : null}
       </div>

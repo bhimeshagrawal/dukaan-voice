@@ -344,6 +344,12 @@ class CommandInterpreter:
         return intent, None, {**price, "index": draft["pricing"]} if target is None else {**price, "name": target}
 
     def interpret(self, transcript, draft, names=(), items=()):
+        if not draft:
+            order = local_rules.split_share_request(transcript)
+            if order:
+                # "Riya ko 5 kilo aloo diya aur bill WhatsApp pe bhej do": record it, then send it.
+                intent, customer, value = self.interpret(order, None, names, items)
+                return "then_share", customer, {"intent": intent, "customer": customer, "value": value}
         itemized = bool(draft and draft.get("items"))
         if draft:
             correcting = draft["correcting"]
@@ -359,6 +365,8 @@ class CommandInterpreter:
         local = local_rules.interpret_locally(transcript, draft, names, items)
         if local:
             return local
+        if draft and draft.get("kind") == "phone":
+            raise UserError("I couldn't catch the number. Say it again, digit by digit, or say cancel.")
         if draft:
             if itemized:
                 lines = [line["name"] for line in draft["items"] if line["name"] != bills.ROUND_OFF]

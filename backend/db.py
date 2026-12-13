@@ -20,6 +20,11 @@ CREATE TABLE IF NOT EXISTS entries (
     customer TEXT NOT NULL, customer_key TEXT NOT NULL, paise BIGINT NOT NULL, created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS entries_scope_customer ON entries(scope, customer_key);
+CREATE TABLE IF NOT EXISTS customer_whatsapp_numbers (
+    scope TEXT NOT NULL, customer_key TEXT NOT NULL,
+    phone TEXT NOT NULL CHECK (phone ~ '^[1-9][0-9]{6,14}$'),
+    PRIMARY KEY (scope, customer_key)
+);
 CREATE TABLE IF NOT EXISTS drafts (
     scope TEXT PRIMARY KEY, id TEXT NOT NULL, kind TEXT NOT NULL,
     customer TEXT NOT NULL, paise BIGINT NOT NULL, correcting INTEGER NOT NULL DEFAULT 0
@@ -44,7 +49,11 @@ CREATE INDEX IF NOT EXISTS commands_scope_entry ON commands(scope, entry_id);
 """
 
 # Columns added after the first release, created on start for existing databases (P7).
-DRAFT_COLUMNS = {"items": "TEXT", "pricing": "INTEGER", "rate_unit": "TEXT", "command_ids": "TEXT"}
+DRAFT_COLUMNS = {"items": "TEXT", "pricing": "INTEGER", "rate_unit": "TEXT", "command_ids": "TEXT",
+                 # Voice WhatsApp sharing: the bill to send and the number being confirmed.
+                 "target_id": "TEXT", "phone": "TEXT",
+                 # "… aur bill bhej do": share the bill as soon as it's saved (after any rate question).
+                 "share_after": "INTEGER"}
 # Undo marks an entry removed instead of deleting it (spec 02, P8).
 ENTRY_COLUMNS = {"removed_at": "TEXT"}
 

@@ -1,7 +1,7 @@
 import { playAudio, playBrowserSpeech } from "../voice/playback.js";
 import { clipPayload, encodeWav, recordTurn } from "../voice/recording.js";
-import { translate, uiError } from "../../i18n/messages.js";
-import { commandMessage } from "./format.js";
+import { getPreferredLanguage, translate, uiError } from "../../i18n/messages.js";
+import { billMessage, commandMessage } from "./format.js";
 import { requestLedger, requestRecording, requestSpeech } from "./ledgerApi.js";
 
 const spokenAmount = new Intl.NumberFormat("hi-IN-u-nu-latn");
@@ -97,7 +97,37 @@ function spokenBill() {
     `${draft.customer}: ${lines.map((line) => part(line, 1)).join(", ")}. Total ${total} rupees ${englishKind}. Is that correct?`];
 }
 
+// Digits one at a time, in two groups, so the shopkeeper can check every digit by ear.
+function spokenDigits(phone) {
+  const digits = String(phone).replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
+  return [digits.slice(0, 5), digits.slice(5)].filter(Boolean).map((group) => group.split("").join(" ")).join(", ");
+}
+
+// Voice WhatsApp sharing: open the customer's bill in the shopkeeper's WhatsApp, ready to send.
+function openWhatsApp(result) {
+  const entry = entries.find((candidate) => candidate.id === result.entry_id);
+  if (!entry) return false;
+  const language = getPreferredLanguage();
+  const t = (key, values) => translate(language, key, values);
+  const url = new URL("https://wa.me");
+  url.pathname = result.phone;
+  url.searchParams.set("text", billMessage(t, language, entry, result.remember));
+  // Give the read-out a moment, then hand over to WhatsApp in this tab (no pop-up blocker).
+  setTimeout(() => window.location.assign(url.href), 900);
+  return true;
+}
+
 function showDraft(transcript = "", readAloud = false) {
+  if (draft.kind === "phone") {
+    if (!draft.phone) {
+      return show("askWhatsAppNumber", { customer: draft.customer }, transcript, "draft",
+        readAloud ? `${draft.customer} का WhatsApp नंबर बताइए।` : "", `What is ${draft.customer}'s WhatsApp number?`);
+    }
+    const digits = spokenDigits(draft.phone);
+    return show("confirmWhatsAppNumber", { customer: draft.customer, phone: draft.phone }, transcript, "draft",
+      readAloud ? `${draft.customer} का नंबर ${digits}। क्या यह सही है?` : "",
+      `${draft.customer}'s number is ${digits}. Is that correct?`);
+  }
   if (draft.kind === "rate") {
     const amount = spokenAmount.format(draft.paise / 100);
     return show("confirmRate", { item: draft.customer, paise: draft.paise, unit: draft.unit }, transcript, "draft",
@@ -205,19 +235,32 @@ async function submit(audio, session, clip = null) {
     balances = data.balances;
     prices = data.prices ?? [];
     const { kind, customer, paise, known } = data.result;
+    const savedEntry = entries.find((entry) => entry.id === data.result.entry_id);
     if (draft) {
       reply = showDraft(data.transcript, true);
+      if (reply && data.result.saved) {
+        // "… aur bill bhej do": the bill is saved, now the number is needed.
+        reply = { hindi: `बिल सेव हो गया। ${reply.hindi}`, english: `Bill saved. ${reply.english}` };
+      }
+    } else if (kind === "share") {
+      const entry = entries.find((candidate) => candidate.id === data.result.entry_id);
+      reply = show("openingWhatsApp", { customer: entry?.customer }, data.transcript, "saved",
+        "WhatsApp खोल रहे हैं।", "Opening WhatsApp.");
+      openWhatsApp(data.result);
+    } else if (kind === "phone_saved") {
+      reply = show("whatsAppNumberUpdated", { customer: data.result.customer, phone: data.result.phone }, data.transcript,
+        "saved", "नंबर सेव हो गया।", "Number saved.");
     } else if (kind === "rate_saved") {
       const { item, unit } = data.result;
       reply = show("rateSaved", { item, paise, unit }, data.transcript, kind, "रेट सेव हो गया।",
         `Saved the rate for ${item}.`);
-    } else if (kind === "saved" && entries[0]?.kind === "cash_sale") {
-      const entry = entries[0];
+    } else if (kind === "saved" && savedEntry?.kind === "cash_sale") {
+      const entry = savedEntry;
       reply = show("cashSaved", entry, data.transcript, kind,
         "कैश बिल सेव हो गया।", `Saved a cash sale of ${spokenAmount.format(entry.paise / 100)} rupees.`,
         entry.recordings?.[0]?.id ?? null);
-    } else if (kind === "saved") {
-      const entry = entries[0];
+    } else if (kind === "saved" && savedEntry) {
+      const entry = savedEntry;
       const amount = spokenAmount.format(Math.abs(entry.balance) / 100);
       const balance = entry.balance > 0 ? `के ${amount} रुपये बाकी हैं।` :
         entry.balance < 0 ? `के ${amount} रुपये अग्रिम हैं।` : "का हिसाब बराबर है।";

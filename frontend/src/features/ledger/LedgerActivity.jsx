@@ -1,6 +1,7 @@
 import { useLanguage } from "../../i18n/LanguageProvider.jsx";
 import { balanceText, customerName, formatEntryTime, itemCount, kindLabel, lineDetail, lineName, money, rateText } from "./format.js";
 import { PlayButton } from "../voice/VoiceCommand.jsx";
+import BillShare from "./BillShare.jsx";
 import { removeEntry } from "./ledgerStore.js";
 
 function EmptyLedger() {
@@ -74,16 +75,18 @@ export default function LedgerActivity({ balances, entries, prices = [], visible
                       removed ? t("removed") : !cash && t("entryBalance", { balance: balanceText(t, entry.balance) }),
                     ].filter(Boolean).join(" · ")}</small>
                     <EntryItems items={items} />
-                    <div className="entry-actions">
-                      {entry.recordings?.length ? (
-                        <PlayButton id={entry.recordings[0].id} playingId={playingId} label="playRecording" />
-                      ) : null}
-                      {removed ? null : (
-                        <button type="button" className="remove" onClick={() => void removeEntry(entry, t)}>{t("remove")}</button>
-                      )}
-                    </div>
                   </div>
                   <strong className="entry-amount" data-kind={entry.kind}>{{ credit: "+", payment: "−" }[entry.kind] ?? ""}{money(entry.paise)}</strong>
+                  {/* Actions get their own full-width line, in the same order on every entry. */}
+                  <div className="entry-actions entry-row-actions">
+                    {entry.recordings?.length ? (
+                      <PlayButton id={entry.recordings[0].id} playingId={playingId} label="playRecording" />
+                    ) : null}
+                    <BillShare entry={entry} />
+                    {removed ? null : (
+                      <button type="button" className="remove" onClick={() => void removeEntry(entry, t)}>{t("remove")}</button>
+                    )}
+                  </div>
                 </li>
               );
             })}

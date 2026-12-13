@@ -49,12 +49,35 @@ export function formatEntryTime(language, timestamp) {
   return getFormatters(language).time.format(new Date(timestamp));
 }
 
+export function billMessage(t, language, entry, namedCustomer) {
+  const items = (entry.items ?? []).map((line) => {
+    const description = [lineName(t, line.name), lineDetail(t, line)].filter(Boolean).join(" · ");
+    return `• ${description}: ${money(line.paise)}`;
+  });
+  return [
+    t("whatsAppBillTitle"),
+    ...(namedCustomer ? [t("whatsAppBillCustomer", { customer: entry.customer })] : []),
+    `${formatEntryTime(language, entry.created_at)} · ${kindLabel(t, entry.kind)}`,
+    ...(items.length ? ["", ...items] : []),
+    "",
+    `${t("total")}: ${money(entry.paise)}`,
+  ].join("\n");
+}
+
 export function itemCount(t, language, count) {
   return t(`itemCount_${getFormatters(language).plural.select(count)}`, { count });
 }
 
+// "919876543210" -> "+91 98765 43210" so a number can be checked at a glance.
+export function formatPhone(phone) {
+  if (!phone) return "";
+  const digits = String(phone).replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) return `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
+  return `+${digits}`;
+}
+
 export function commandMessage(t, { messageKey, values = {} }) {
-  const { customer, item, paise, unit, entryKind, balance } = values;
+  const { customer, item, paise, unit, entryKind, balance, phone } = values;
   return t(messageKey, {
     customer: customerName(t, customer),
     item,
@@ -62,5 +85,6 @@ export function commandMessage(t, { messageKey, values = {} }) {
     rate: unit == null ? undefined : rateText(t, paise, unit),
     kind: entryKind == null ? undefined : kindLabel(t, entryKind),
     balance: balance == null ? undefined : balanceText(t, balance),
+    phone: phone == null ? undefined : formatPhone(phone),
   });
 }
