@@ -51,6 +51,9 @@ function CommandResponse({ result, error = false, draft = null, playingId = null
         {latest ? <PlayButton id={latest} playingId={playingId} /> : null}
         <BillShare entry={savedEntry} />
       </div>
+      {savedEntry && savedEntry.kind !== "payment" && !savedEntry.removed_at ? (
+        <small className="share-hint">{t("voiceShareHint", { customer: savedEntry.customer })}</small>
+      ) : null}
     </div>
   );
 }

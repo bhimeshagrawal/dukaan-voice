@@ -73,6 +73,14 @@ def record(conn, scope, command_id, audio, mime, transcript, old_draft, new_draf
     if error:
         return
     ids = draft_commands(old_draft) + [command_id]
+    saved = (result or {}).get("saved")
+    if saved and saved.get("entry_id"):
+        # "… aur bill bhej do": the order was saved, then sharing started. Link to the entry.
+        conn.execute(
+            f"UPDATE commands SET entry_id=? WHERE scope=? AND id IN ({','.join('?' * len(ids))})",
+            (saved["entry_id"], scope, *ids),
+        )
+        return
     if new_draft:
         conn.execute("UPDATE drafts SET command_ids=? WHERE scope=?", (json.dumps(ids), scope))
     elif (result or {}).get("kind") == "saved":

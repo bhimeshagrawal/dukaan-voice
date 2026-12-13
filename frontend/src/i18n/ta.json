@@ -157,5 +157,10 @@
   "accountConnectionFailed": "உங்கள் கணக்குடன் இணைக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்.",
   "languageSaveFailed": "மொழித் தேர்வைச் சேமிக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்.",
   "signOutFailed": "வெளியேற முடியவில்லை. மீண்டும் முயற்சிக்கவும்.",
-  "tooManyAttempts": "பல முறை முயன்றுவிட்டீர்கள். சில நிமிடங்கள் கழித்து மீண்டும் முயற்சிக்கவும்."
+  "tooManyAttempts": "பல முறை முயன்றுவிட்டீர்கள். சில நிமிடங்கள் கழித்து மீண்டும் முயற்சிக்கவும்.",
+  "askWhatsAppNumber": "{customer} அவர்களின் WhatsApp எண் என்ன? ஒவ்வொரு இலக்கமாகச் சொல்லுங்கள்.",
+  "confirmWhatsAppNumber": "{customer} அவர்களின் WhatsApp எண்: {phone}. சரியா?",
+  "openingWhatsApp": "{customer} அவர்களின் பில்லுடன் WhatsApp திறக்கிறது…",
+  "whatsAppNumberUpdated": "{customer} அவர்களின் WhatsApp எண் சேமிக்கப்பட்டது: {phone}",
+  "voiceShareHint": "WhatsApp-ல் அனுப்ப “{customer} ko bill bhejo” என்று சொல்லுங்கள்."
 }

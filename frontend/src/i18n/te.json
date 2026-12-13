@@ -157,5 +157,10 @@
   "accountConnectionFailed": "మీ ఖాతాకు కనెక్ట్ కాలేకపోయాం. మళ్లీ ప్రయత్నించండి.",
   "languageSaveFailed": "మీ భాష ఎంపికను సేవ్ చేయలేకపోయాం. మళ్లీ ప్రయత్నించండి.",
   "signOutFailed": "సైన్ అవుట్ చేయలేకపోయాం. మళ్లీ ప్రయత్నించండి.",
-  "tooManyAttempts": "చాలాసార్లు ప్రయత్నించారు. కొన్ని నిమిషాల తర్వాత మళ్లీ ప్రయత్నించండి."
+  "tooManyAttempts": "చాలాసార్లు ప్రయత్నించారు. కొన్ని నిమిషాల తర్వాత మళ్లీ ప్రయత్నించండి.",
+  "askWhatsAppNumber": "{customer} గారి WhatsApp నంబర్ ఏమిటి? ఒక్కో అంకె చెప్పండి.",
+  "confirmWhatsAppNumber": "{customer} గారి WhatsApp నంబర్: {phone}. సరైనదేనా?",
+  "openingWhatsApp": "{customer} గారి బిల్లుతో WhatsApp తెరుస్తోంది…",
+  "whatsAppNumberUpdated": "{customer} గారి WhatsApp నంబర్ సేవ్ అయింది: {phone}",
+  "voiceShareHint": "WhatsApp‌లో పంపడానికి “{customer} ko bill bhejo” అని చెప్పండి."
 }

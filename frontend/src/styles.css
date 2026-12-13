@@ -367,3 +367,16 @@ button:disabled { cursor: default; }
 }
 .account-card .account-switch { margin-top: 8px; margin-inline-start: -8px; }
 .account-error { color: var(--error); font-size: .875rem; }
+
+.share-hint { display: block; margin-top: 6px; color: var(--muted); font-size: .8125rem; }
+
+/* Ledger entries: text and amount on top, actions on one full-width line underneath, same on every row. */
+#entries > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: baseline; }
+#entries > li > .entry-row-actions { grid-column: 1 / -1; margin-top: 6px; }
+#entries > li > .entry-amount { max-width: none; white-space: nowrap; overflow-wrap: normal; }
+.entry-row-actions:empty { display: none; }
+.entry-actions .bill-share { display: contents; }
+.entry-actions .remove { margin-inline-start: auto; }
+@media (pointer: coarse) {
+  .share { min-height: 44px; }
+}

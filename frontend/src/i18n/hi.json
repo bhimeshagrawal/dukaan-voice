@@ -157,5 +157,10 @@
   "accountConnectionFailed": "आपके खाते से जुड़ नहीं सके। फिर से कोशिश करें।",
   "languageSaveFailed": "भाषा सहेजी नहीं जा सकी। फिर से कोशिश करें।",
   "signOutFailed": "साइन आउट नहीं हो सका। फिर से कोशिश करें।",
-  "tooManyAttempts": "बहुत बार कोशिश की गई। कुछ मिनट बाद फिर से कोशिश करें।"
+  "tooManyAttempts": "बहुत बार कोशिश की गई। कुछ मिनट बाद फिर से कोशिश करें।",
+  "askWhatsAppNumber": "{customer} का WhatsApp नंबर बताइए। एक-एक अंक बोलें।",
+  "confirmWhatsAppNumber": "{customer} का WhatsApp नंबर: {phone}. क्या यह सही है?",
+  "openingWhatsApp": "{customer} का बिल WhatsApp पर खोल रहे हैं…",
+  "whatsAppNumberUpdated": "{customer} का WhatsApp नंबर सेव हो गया: {phone}",
+  "voiceShareHint": "WhatsApp पर भेजने के लिए बोलें “{customer} को बिल भेजो”।"
 }

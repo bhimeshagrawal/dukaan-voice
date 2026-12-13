@@ -49,7 +49,11 @@ CREATE INDEX IF NOT EXISTS commands_scope_entry ON commands(scope, entry_id);
 """
 
 # Columns added after the first release, created on start for existing databases (P7).
-DRAFT_COLUMNS = {"items": "TEXT", "pricing": "INTEGER", "rate_unit": "TEXT", "command_ids": "TEXT"}
+DRAFT_COLUMNS = {"items": "TEXT", "pricing": "INTEGER", "rate_unit": "TEXT", "command_ids": "TEXT",
+                 # Voice WhatsApp sharing: the bill to send and the number being confirmed.
+                 "target_id": "TEXT", "phone": "TEXT",
+                 # "… aur bill bhej do": share the bill as soon as it's saved (after any rate question).
+                 "share_after": "INTEGER"}
 # Undo marks an entry removed instead of deleting it (spec 02, P8).
 ENTRY_COLUMNS = {"removed_at": "TEXT"}
 

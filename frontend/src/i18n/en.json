@@ -157,5 +157,10 @@
   "accountConnectionFailed": "Couldn’t connect to your account. Please try again.",
   "languageSaveFailed": "Couldn’t save your language. Please try again.",
   "signOutFailed": "Couldn’t sign out. Please try again.",
-  "tooManyAttempts": "Too many attempts. Please wait a few minutes and try again."
+  "tooManyAttempts": "Too many attempts. Please wait a few minutes and try again.",
+  "askWhatsAppNumber": "{customer}: what is the WhatsApp number? Say it digit by digit.",
+  "confirmWhatsAppNumber": "WhatsApp number for {customer}: {phone}. Is that correct?",
+  "openingWhatsApp": "Opening WhatsApp with {customer}’s bill…",
+  "whatsAppNumberUpdated": "Saved {customer}’s WhatsApp number: {phone}",
+  "voiceShareHint": "Say “{customer} ko bill bhejo” to send it on WhatsApp."
 }
