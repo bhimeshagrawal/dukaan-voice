@@ -362,6 +362,39 @@ def split_payment_tail(transcript):
         # The order before it must itself say what was bought, not just a name ("Ramesh 200 de gaya").
         if paise and 0 < paise <= bills.MAX_LINE_PAISE * 1000 and len(rest.split()) >= 3:
             return rest, paise
+    return split_payment_inside(phrase)
+
+
+# "…चीनी लेकर गया है, उसने भी बीस रुपये दे दिए हैं, बाकी बाद में देगा": the payment told in the middle.
+MID_PAYMENT = re.compile(
+    r"(?:^|[\s,।]+)(?:(?:to|तो|aur|और|lekin|लेकिन|par|पर|but|बट)\s+)?(?:usne|उसने|wo|woh|vo|वो|वह)\s+"
+    r"(?:(?:bhi|भी|mujhe|मुझे|mujhko|मुझको|abhi|अभी|sirf|सिर्फ|bas|बस)\s+)*"
+    r"(?P<amount>(?:\S+\s+){0,2}?\S+)\s+(?:(?:hi|ही)\s+)?"
+    r"(?:de diye|de diya|de di|diye|diya|di|de gaya|de gayi|jama kiye|jama kiya"
+    r"|दे दिए|दे दिये|दे दिया|दे दी|दिए|दिये|दिया|दी|दे गया|दे गई|जमा किए|जमा किये|जमा किया)"
+    r"(?:\s+(?:hai|hain|है|हैं))?(?=[\s,।]|$)",
+    re.IGNORECASE)
+# Talk around the payment that isn't part of the order: "पूरा पैसा तो नहीं दे पाया", "उसके पास पैसे नहीं थे".
+NOT_PAID_IN_FULL = re.compile(
+    r"[\s,।]+(?:(?:aur|और|to|तो)\s+)?(?:pura|poora|पूरा|पूरे|uske paas|उसके पास|paise|पैसे)(?=\s|$).*$|"
+    r"[\s,।]+(?:aur|और|to|तो)$",
+    re.IGNORECASE)
+
+
+def split_payment_inside(phrase):
+    """(the order, paise) when "usne 20 rupaye diye" sits inside the sentence, else None."""
+    for match in MID_PAYMENT.finditer(phrase):
+        paise = spoken_paise(match["amount"].casefold().strip())
+        if not paise or not 0 < paise <= bills.MAX_LINE_PAISE * 1000:
+            continue
+        order = phrase[:match.start()]
+        for _ in range(3):
+            trimmed = NOT_PAID_IN_FULL.sub("", order).strip(" ,।")
+            if trimmed == order:
+                break
+            order = trimmed
+        if len(order.split()) >= 3:
+            return order, paise
     return None
 
 

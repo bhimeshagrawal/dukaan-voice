@@ -94,3 +94,25 @@ class MessageWordTests(unittest.TestCase):
         for phrase in ("सुनीता को व्हाट्सएप पर मैसेज कर दो", "सुनीता को व्हाट्सएप पर मैसेज करो", "Sunita ko WhatsApp pe message kar do"):
             with self.subTest(phrase=phrase):
                 self.assertEqual(local_rules.interpret_locally(phrase, None, ["Sunita"], []), ("share", "Sunita", None))
+
+
+class PaymentInsideTheSentenceTests(unittest.TestCase):
+    """Sentences from a live test on 13 Dec 2026: the payment is told in the middle, with talk around it."""
+
+    def test_payment_in_the_middle_with_commentary(self):
+        cases = [
+            ("अनुराग दुकान आया है और पाँच किलो चीनी और पाँच किलो चावल लेकर गया है और पूरा पैसा तो नहीं दे पाया "
+             "उसने मुझे बीस रुपये दिए हैं अभी बाकी उसने उधार पर छोड़ दिया है",
+             "अनुराग दुकान आया है और पाँच किलो चीनी और पाँच किलो चावल लेकर गया है"),
+            ("अनुराग दुकान आया है और पाँच किलो चावल और दो किलो चीनी लेकर गया है उसके पास पैसे तो नहीं थे तो "
+             "उसने भी बीस रुपये दे दिए हैं बाकी का वो बोला है बाद में देखा तो उधार पे लेकर गया है",
+             "अनुराग दुकान आया है और पाँच किलो चावल और दो किलो चीनी लेकर गया है"),
+        ]
+        for phrase, order in cases:
+            with self.subTest(phrase=phrase):
+                self.assertEqual(local_rules.split_payment_tail(phrase), (order, 2000))
+
+    def test_payment_alone_or_credit_is_not_split(self):
+        for phrase in ("उसने 500 दिए", "रमेश ने 500 का उधार लिया", "रमेश 200 दे गया"):
+            with self.subTest(phrase=phrase):
+                self.assertIsNone(local_rules.split_payment_tail(phrase))
